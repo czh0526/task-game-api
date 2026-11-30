@@ -1199,8 +1199,6 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
 .resume-facts { margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .resume-fact-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; margin: 0; }
 .resume-fact-row > div { min-width: 0; }
-.resume-fact-long { margin: 2px 0 0; }
-.resume-fact-long > div { display: grid; grid-template-columns: 6.5em 1fr; gap: 4px; padding: 3px 0; }
 .resume-facts dt { margin: 0; color: var(--ink-soft); font-size: 0.8rem; }
 .resume-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .resume-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; }

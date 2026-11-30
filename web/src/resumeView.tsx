@@ -211,14 +211,14 @@ export function PersonalFacts({ profile, empty }: { profile: WorkerProfile; empt
         ))}
       </dl>
       {long.length > 0 ? (
-        <dl className="resume-fact-long">
+        <ul className="resume-list">
           {long.map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
+            <li key={label} className="resume-item">
+              <p className="resume-meta">{label}</p>
+              <p className="resume-desc">{value}</p>
+            </li>
           ))}
-        </dl>
+        </ul>
       ) : null}
     </div>
   );
