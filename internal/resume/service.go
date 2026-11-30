@@ -377,6 +377,8 @@ func (s *Service) Sign(ctx context.Context, employerID, requestID, signature str
 		_ = s.store.Users().UpdateResumeRequest(ctx, req)
 		return EntryView{}, biz.FailedPrecondition("resume entry changed; ask the worker to request verification again")
 	}
+	// Snapshot the public key that verified this signature. Later account key
+	// changes must not be consulted when this entry is verified again.
 	entry.Signature = signature
 	entry.SignatureAlg = AlgEd25519
 	entry.SignerUserID = employerID

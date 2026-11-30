@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isSignedIn } from "./client";
+import { ensureSigningKey } from "./resumeCrypto";
 import { useApp } from "./context";
 import { openEventStream } from "./eventStream";
 import { LoginGate } from "./LoginGate";
@@ -56,6 +57,13 @@ export function App() {
     if (!signedIn) return;
     return openEventStream(settings);
   }, [signedIn, settings.baseUrl, settings.authMode, settings.apiKey, settings.bearerToken, settings.userId]);
+
+  // A signed-in browser with no local key (fresh login, cleared site data, another
+  // device) gets a new Ed25519 pair. Only the public key is registered.
+  useEffect(() => {
+    if (!signedIn || !client || !settings.userId) return;
+    void ensureSigningKey(client, settings.userId);
+  }, [signedIn, client, settings.userId]);
 
   // Desktop notifications are a global concern: they must also fire while the
   // user is on the home page or a task detail, where no screen owns the thread.

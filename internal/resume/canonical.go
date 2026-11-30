@@ -3,9 +3,12 @@
 // Signature scheme:
 //   - Algorithm: Ed25519 (RFC 8032). Signatures are 64 bytes, public keys 32 bytes,
 //     both stored as standard base64.
-//   - The private key is generated and held in the employer's browser. The server
-//     only stores the public key registered on that account, and the signature
-//     the employer submits. The server never signs as the employer.
+//   - The private key is generated in the employer's browser when that browser
+//     has none for the account, and it never leaves the browser. The server
+//     stores only the public key. It never signs as the employer.
+//   - Each signed entry stores the public key that produced that signature.
+//     Verification uses that snapshot. A later key on the account does not
+//     replace it and does not make the old signature invalid.
 //   - The signed message is Canonical(body), UTF-8, version taskgame.resume.v1.
 //     Each field is name, decimal byte length, raw bytes, separated by newlines.
 //     Field order: entry_id, worker_user_id, role, employer_user_id, employer_name,

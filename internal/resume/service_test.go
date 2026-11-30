@@ -251,3 +251,66 @@ func TestSameContentKeepsSignature(t *testing.T) {
 		t.Fatal("saving the same content should keep the signature")
 	}
 }
+
+func TestNewAccountKeyLeavesOldSignatureValid(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open("file:"+filepath.Join(t.TempDir(), "resume.db")+"?mode=rwc", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	svc := New(st)
+	const worker = "usr_worker"
+	const employer = "usr_boss"
+	if _, err := st.Users().Ensure(ctx, employer, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+	if _, err := svc.RegisterSigningKey(ctx, employer, AlgEd25519, pubB64); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := svc.CreateEntry(ctx, worker, EntryInput{
+		Role: "保洁", EmployerName: "李家", EmployerUserID: employer, Start: "2024-01", Description: "每周上门",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := svc.RequestVerification(ctx, worker, entry.ID, employer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(req.Payload)))
+	signed, err := svc.Sign(ctx, employer, req.ID, sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signed.SignerPublicKey != pubB64 {
+		t.Fatalf("snapshot key = %s", signed.SignerPublicKey)
+	}
+
+	next, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RegisterSigningKey(ctx, employer, AlgEd25519, base64.StdEncoding.EncodeToString(next)); err != nil {
+		t.Fatal(err)
+	}
+	again, err := svc.Verify(ctx, worker, entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Valid || again.SignerPublicKey != pubB64 || again.Signature != sig {
+		t.Fatalf("old signature should still verify with its saved key: valid=%v key=%s", again.Valid, again.SignerPublicKey)
+	}
+	profile, err := svc.Profile(ctx, employer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.SigningPublicKey == pubB64 {
+		t.Fatal("account public key should be the newly registered key")
+	}
+}

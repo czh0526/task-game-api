@@ -3,16 +3,7 @@ import type { FriendList, ResumeEntry, ResumeVerificationRequest, WorkerProfile 
 import { useApp } from "../context";
 import { formatError, isAbort } from "../format";
 import { personLabel } from "../person";
-import {
-  canonicalResume,
-  downloadKeyBackup,
-  ed25519Available,
-  generateSigningKey,
-  importSigningKey,
-  loadSigningKey,
-  signPayload,
-  type StoredSigningKey,
-} from "../resumeCrypto";
+import { bindSigningKeyForSign, canonicalResume, ed25519Available, signPayload } from "../resumeCrypto";
 import { ResumeList } from "../resumeView";
 import { href } from "../route";
 import { Button, ErrorNote, Field, OkNote, Screen } from "../ui";
@@ -37,7 +28,6 @@ export function Profile() {
   const [inbox, setInbox] = useState<ResumeVerificationRequest[]>([]);
   const [outbox, setOutbox] = useState<ResumeVerificationRequest[]>([]);
   const [friends, setFriends] = useState<Array<{ id: string; label: string }>>([]);
-  const [localKey, setLocalKey] = useState<StoredSigningKey | null>(null);
   const [cryptoOk, setCryptoOk] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -45,9 +35,8 @@ export function Profile() {
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    setLocalKey(loadSigningKey(settings.userId));
     void ed25519Available().then(setCryptoOk);
-  }, [settings.userId]);
+  }, []);
 
   useEffect(() => {
     if (!client) return;
@@ -104,46 +93,6 @@ export function Profile() {
       setNote("技能描述已保存。");
     } catch (err) {
       setError(resumeError(err));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function onGenerateKey() {
-    if (!client) return;
-    const serverKey = profile?.signing_key?.public_key ?? "";
-    if (serverKey && localKey && serverKey !== localKey.public_key) {
-      if (!window.confirm("账号上登记的公钥和本机私钥不是一对。生成新密钥会换绑公钥，已经签过的履历仍然有效。继续？")) return;
-    }
-    setPending(true);
-    setError(null);
-    setNote(null);
-    try {
-      const key = await generateSigningKey(settings.userId);
-      await client.putMySigningKey({ alg: "Ed25519", public_key: key.public_key });
-      setLocalKey(key);
-      await reload();
-      setNote("已生成本机签名密钥，并把公钥登记到账号。请马上导出备份。");
-    } catch (err) {
-      setError(resumeError(err));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function onImportKey(file: File) {
-    if (!client) return;
-    setPending(true);
-    setError(null);
-    setNote(null);
-    try {
-      const key = await importSigningKey(settings.userId, await file.text());
-      await client.putMySigningKey({ alg: "Ed25519", public_key: key.public_key });
-      setLocalKey(key);
-      await reload();
-      setNote("已导入私钥，并重新登记公钥。");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : resumeError(err));
     } finally {
       setPending(false);
     }
@@ -252,6 +201,7 @@ export function Profile() {
         setError("履历内容和待签名原文不一致。请让对方重新发起核验。");
         return;
       }
+      await bindSigningKeyForSign(client, settings.userId);
       const signature = await signPayload(settings.userId, request.payload);
       await client.signResumeVerificationRequest(request.id, { signature });
       await reload();
@@ -285,8 +235,6 @@ export function Profile() {
     );
   }
 
-  const serverKey = profile?.signing_key?.public_key ?? "";
-  const keyAligned = !serverKey || !localKey || serverKey === localKey.public_key;
   const pendingInbox = inbox.filter((item) => item.status === "pending");
 
   return (
@@ -313,45 +261,15 @@ export function Profile() {
         </form>
       </section>
 
-      <section className="settings-block">
-        <h2>签名密钥</h2>
-        <p className="hint">
-          私钥只保存在这台浏览器里，服务器只登记公钥。换电脑或清空站点数据前，请先导出备份。没有私钥就无法为别人的履历签名。
-        </p>
-        {!cryptoOk ? <p className="hint">当前浏览器不支持 Ed25519，无法生成或核验签名。请换一个较新的浏览器。</p> : null}
-        <p className="hint">
-          本机私钥：{localKey ? `已保存（公钥 ${localKey.public_key.slice(0, 12)}…）` : "还没有"}
-          {" · "}
-          账号公钥：{serverKey ? `${serverKey.slice(0, 12)}…` : "未登记"}
-          {keyAligned ? "" : " · 本机私钥和账号公钥不是一对，签名前请重新登记或导入备份。"}
-        </p>
-        <div className="who-actions">
-          <Button type="button" kind="primary" pending={pending} disabled={pending || !cryptoOk} onClick={() => void onGenerateKey()}>
-            {localKey ? "重新生成" : "生成签名密钥"}
-          </Button>
-          <Button type="button" kind="secondary" disabled={!localKey} onClick={() => localKey && downloadKeyBackup(localKey)}>
-            导出备份
-          </Button>
-          <label className="btn secondary">
-            导入备份
-            <input
-              type="file"
-              accept="application/json,.json"
-              hidden
-              disabled={pending}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void onImportKey(file);
-              }}
-            />
-          </label>
-        </div>
-      </section>
+      {!cryptoOk ? (
+        <p className="hint">当前浏览器不能做 Ed25519 签名。请换一个较新的浏览器后再确认别人的履历。</p>
+      ) : null}
 
       <section className="settings-block">
         <h2>待我核验</h2>
-        <p className="hint">以前的同事或雇员请你证明这段经历。签名前请核对内容。签名用的是本机私钥。</p>
+        <p className="hint">
+          以前的同事或雇员请你证明这段经历。核对内容后点签名确认。签名用的是这台浏览器里自动准备的密钥，私钥不会上传。
+        </p>
         {pendingInbox.length === 0 ? <p className="hint">没有待处理的核验请求。</p> : null}
         <ul className="resume-list">
           {pendingInbox.map((request) => (
@@ -371,7 +289,7 @@ export function Profile() {
                   type="button"
                   kind="primary"
                   pending={pending}
-                  disabled={pending || !request.content_matches || !localKey}
+                  disabled={pending || !request.content_matches || !cryptoOk}
                   onClick={() => void onSign(request)}
                 >
                   签名确认
@@ -526,7 +444,7 @@ function resumeError(error: unknown): string {
   if (message.includes("different user")) return "前雇主必须是另一个平台用户。";
   if (message.includes("not a platform user")) return "找不到这位前雇主。请确认对方已经在本站注册。";
   if (message.includes("at most 30")) return "最多保存 30 条工作履历。";
-  if (message.includes("signing key")) return "请先生成签名密钥，并把公钥登记到账号。";
+  if (message.includes("signing key")) return "这台浏览器还没准备好签名密钥，请刷新后再试。";
   if (message.includes("does not verify") || message.includes("这台浏览器还没有")) return message.includes("这台浏览器") ? message : "签名无法通过核验。请确认用的是已登记的私钥。";
   if (message.includes("changed") || message.includes("not pending")) return "这条履历已经改过，或请求已经结束。请让服务者重新发起核验。";
   return message;

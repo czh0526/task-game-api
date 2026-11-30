@@ -96,9 +96,7 @@ export function saveSigningKey(key: StoredSigningKey): void {
   localStorage.setItem(STORAGE_PREFIX + key.user_id, JSON.stringify(key));
 }
 
-export function clearSigningKey(userId: string): void {
-  localStorage.removeItem(STORAGE_PREFIX + userId);
-}
+const pendingKeys = new Map<string, Promise<StoredSigningKey | null>>();
 
 export async function generateSigningKey(userId: string): Promise<StoredSigningKey> {
   const pair = (await crypto.subtle.generateKey(ed25519(), true, ["sign"])) as CryptoKeyPair;
@@ -115,18 +113,46 @@ export async function generateSigningKey(userId: string): Promise<StoredSigningK
   return stored;
 }
 
-export async function importSigningKey(userId: string, fileText: string): Promise<StoredSigningKey> {
-  const parsed = JSON.parse(fileText) as StoredSigningKey;
-  if (parsed?.v !== 1 || parsed.alg !== "Ed25519" || !parsed.public_key || !parsed.private_key_pkcs8) {
-    throw new Error("备份文件不是本站的 Ed25519 签名密钥。");
-  }
-  if (parsed.user_id && parsed.user_id !== userId) {
-    throw new Error("这份备份属于另一个账号。");
-  }
-  const stored: StoredSigningKey = { ...parsed, user_id: userId };
-  await crypto.subtle.importKey("pkcs8", b64ToBytes(stored.private_key_pkcs8), ed25519(), false, ["sign"]);
-  saveSigningKey(stored);
-  return stored;
+type SigningKeyClient = {
+  putMySigningKey(body: { alg: "Ed25519"; public_key: string }): Promise<unknown>;
+};
+
+/**
+ * Make sure this browser has a private key for userId.
+ * Missing local storage (new browser, cleared site data, reinstall) generates
+ * a fresh pair and registers only the public key. An existing local key is left
+ * as-is so opening the site does not replace another browser's registered key.
+ */
+export function ensureSigningKey(client: SigningKeyClient, userId: string): Promise<StoredSigningKey | null> {
+  if (!userId) return Promise.resolve(null);
+  const running = pendingKeys.get(userId);
+  if (running) return running;
+  const job = provisionSigningKey(client, userId).finally(() => {
+    pendingKeys.delete(userId);
+  });
+  pendingKeys.set(userId, job);
+  return job;
+}
+
+async function provisionSigningKey(client: SigningKeyClient, userId: string): Promise<StoredSigningKey | null> {
+  const existing = loadSigningKey(userId);
+  if (existing) return existing;
+  if (!(await ed25519Available())) return null;
+  const created = await generateSigningKey(userId);
+  await client.putMySigningKey({ alg: "Ed25519", public_key: created.public_key });
+  return created;
+}
+
+/**
+ * Register this browser's public key immediately before a signature so the
+ * server snapshots the key that actually signs. Older entries keep the public
+ * key stored with their own signatures.
+ */
+export async function bindSigningKeyForSign(client: SigningKeyClient, userId: string): Promise<StoredSigningKey> {
+  const key = await ensureSigningKey(client, userId);
+  if (!key) throw new Error("当前浏览器不能签名。");
+  await client.putMySigningKey({ alg: "Ed25519", public_key: key.public_key });
+  return key;
 }
 
 async function privateKey(stored: StoredSigningKey): Promise<CryptoKey> {
@@ -135,7 +161,7 @@ async function privateKey(stored: StoredSigningKey): Promise<CryptoKey> {
 
 export async function signPayload(userId: string, payload: string): Promise<string> {
   const stored = loadSigningKey(userId);
-  if (!stored) throw new Error("这台浏览器还没有签名密钥。请先生成或导入。");
+  if (!stored) throw new Error("这台浏览器还没有签名密钥。");
   const key = await privateKey(stored);
   const sig = new Uint8Array(await crypto.subtle.sign(ed25519(), key, new TextEncoder().encode(payload)));
   return bytesToB64(sig);
@@ -151,12 +177,3 @@ export async function verifyPayload(publicKeyB64: string, payload: string, signa
   }
 }
 
-export function downloadKeyBackup(key: StoredSigningKey): void {
-  const blob = new Blob([JSON.stringify(key, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `家政签名密钥-${key.user_id}.json`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
