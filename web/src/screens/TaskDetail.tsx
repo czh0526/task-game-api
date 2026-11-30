@@ -264,7 +264,7 @@ export function TaskDetail({ id }: { id: string }) {
   const tone = stageTone(task.status);
 
   return (
-    <Screen title={task.title}>
+    <Screen title={task.title} className="task-detail-page">
       <div className="task-top">
         <StatusPill status={task.status} />
         <KindPill kind={task.kind} />
@@ -729,14 +729,15 @@ export function TaskDetail({ id }: { id: string }) {
                             <Button
                               type="button"
                               kind="secondary"
-                              className="compact"
+                              className="invite-edit-trigger"
+                              title="修改指定执行人"
                               disabled={pending !== null}
                               onClick={() => {
                                 setAssigneeDraft((task.assignee_policy.user_ids ?? []).join(", "));
                                 setEditingAssignees(true);
                               }}
                             >
-                              修改指定执行人
+                              修改执行人
                             </Button>
                           ) : null}
                         </>
