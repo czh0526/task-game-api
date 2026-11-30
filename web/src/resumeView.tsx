@@ -44,8 +44,8 @@ export function PhotoGallery({
     });
   }, [savedIds]);
 
-  async function upload(files: FileList | null) {
-    if (!client || !files?.length) return;
+  async function upload(files: File[]) {
+    if (!client || files.length === 0) return;
     setBusy(true);
     try {
       let room = RESUME_PHOTO_LIMIT - items.length - pending.length;
@@ -158,7 +158,8 @@ export function PhotoGallery({
             hidden
             disabled={busy || items.length + pending.length >= RESUME_PHOTO_LIMIT}
             onChange={(event) => {
-              const files = event.target.files;
+              // FileList is live. Copy the files before resetting the input, or the list is empty.
+              const files = Array.from(event.target.files ?? []);
               event.target.value = "";
               void upload(files);
             }}
