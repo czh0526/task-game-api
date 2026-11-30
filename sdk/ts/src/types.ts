@@ -62,6 +62,7 @@ export type WebhookEventType =
   | "task.arbitrated"
   | "task.invited"
   | "task.invite_declined"
+  | "task.assignees_changed"
   | "escrow.hold"
   | "escrow.release"
   | "escrow.refund"
@@ -625,4 +626,102 @@ export interface PatchFriendGroupBody {
 /** `group_id` null, or omitted, moves the friend to the ungrouped bucket. */
 export interface SetFriendGroupBody {
   group_id?: string | null;
+}
+
+export type ResumeVerificationStatus = "unsigned" | "verified" | "invalid";
+
+export type ResumeRequestStatus = "pending" | "signed" | "declined" | "cancelled" | "stale";
+
+export interface SigningKey {
+  alg: string;
+  public_key: string;
+  registered: boolean;
+}
+
+export interface ResumeVerification {
+  status: ResumeVerificationStatus;
+  valid: boolean;
+  alg: string;
+  signature: string;
+  public_key: string;
+  signer_user_id: string;
+  signer_nickname: string;
+  signed_at: string;
+  canonical_payload: string;
+}
+
+export interface ResumeEntryInput {
+  role: string;
+  employer_name: string;
+  employer_user_id?: string;
+  start: string;
+  end?: string;
+  description?: string;
+}
+
+export interface ResumeEntry {
+  id: string;
+  user_id: string;
+  role: string;
+  employer_name: string;
+  employer_user_id: string;
+  start: string;
+  end: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+  verification: ResumeVerification;
+}
+
+export interface WorkerProfile {
+  user_id: string;
+  nickname: string;
+  skill_description: string;
+  signing_key: SigningKey;
+  resume: ResumeEntry[];
+}
+
+export interface SkillUpdate {
+  skill_description: string;
+}
+
+export interface SigningKeyUpload {
+  alg: "Ed25519";
+  public_key: string;
+}
+
+export interface DeletedResumeEntry {
+  id: string;
+}
+
+export interface ResumeVerificationRequest {
+  id: string;
+  entry_id: string;
+  worker_user_id: string;
+  worker_nickname: string;
+  employer_user_id: string;
+  employer_nickname: string;
+  status: ResumeRequestStatus;
+  payload: string;
+  role: string;
+  employer_name: string;
+  start: string;
+  end: string;
+  description: string;
+  content_matches: boolean;
+  entry_missing: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ResumeVerificationRequestList {
+  items: ResumeVerificationRequest[];
+}
+
+export interface CreateResumeVerificationBody {
+  employer_user_id?: string;
+}
+
+export interface SignResumeBody {
+  signature: string;
 }

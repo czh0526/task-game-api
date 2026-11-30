@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createIdempotencyKey, type FriendList, type UserScores } from "taskgame-client";
+import { createIdempotencyKey, type FriendList, type UserScores, type WorkerProfile } from "taskgame-client";
 import { Avatar } from "./Avatar";
 import { isSignedIn } from "./client";
 import { useApp } from "./context";
@@ -7,6 +7,8 @@ import { formatError, isAbort } from "./format";
 import { LoginGate } from "./LoginGate";
 import { openDirectChat, reportChatError } from "./openChat";
 import { personLabel } from "./person";
+import { href } from "./route";
+import { ResumeList } from "./resumeView";
 import { Button, ErrorNote } from "./ui";
 
 const OPEN_EVENT = "taskgame-user-card";
@@ -27,6 +29,7 @@ export function UserCardHost() {
   const signedIn = isSignedIn(settings);
   const [userId, setUserId] = useState<string | null>(null);
   const [scores, setScores] = useState<UserScores | null>(null);
+  const [worker, setWorker] = useState<WorkerProfile | null>(null);
   const [isFriend, setIsFriend] = useState(false);
   const [hasPending, setHasPending] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -55,6 +58,7 @@ export function UserCardHost() {
     if (!userId || !client) return;
     const ac = new AbortController();
     setScores(null);
+    setWorker(null);
     setIsFriend(false);
     setHasPending(false);
     setError(null);
@@ -73,6 +77,15 @@ export function UserCardHost() {
       })
       .finally(() => {
         if (!ac.signal.aborted) setLoading(false);
+      });
+
+    void client
+      .getUserProfile(userId, { signal: ac.signal })
+      .then((profile) => {
+        if (!ac.signal.aborted) setWorker(profile);
+      })
+      .catch(() => {
+        // Scores can still render when the profile row does not exist yet.
       });
 
     // Friend state needs a session. Only ask when signed in; a failure here is
@@ -189,6 +202,14 @@ export function UserCardHost() {
               </div>
             </div>
           ) : null}
+
+          <section className="usercard-resume">
+            <h3>技能</h3>
+            <p>{worker?.skill_description || "还没有填写技能描述。"}</p>
+            <h3>工作履历</h3>
+            <ResumeList entries={worker?.resume ?? []} compact />
+            <a href={href.worker(userId)}>查看完整档案</a>
+          </section>
 
           <div className="usercard-actions">
             <Button type="button" kind="primary" disabled={addDisabled} onClick={() => void addFriend()}>

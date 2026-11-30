@@ -134,7 +134,10 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	// Version 1 only runs once, so tables appended to schema.sql after a
 	// database was stamped never reach an upgraded database. The shard
 	// directory and outbox are additive, so repair them on every startup.
-	return ensureShardTables(ctx, conn)
+	if err := ensureShardTables(ctx, conn); err != nil {
+		return err
+	}
+	return ensureResume(ctx, conn)
 }
 
 // ensureDeliveryBodyRef adds the de-amplified body reference column to databases
@@ -250,6 +253,77 @@ CREATE TABLE IF NOT EXISTS message_outbox (
     projected TINYINT NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     KEY idx_outbox_projected (projected)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
+	return execScript(ctx, conn, ddl)
+}
+
+// ensureResume adds the housekeeping skill text, the account-bound signing
+// public key, and the resume tables on databases created before them.
+func ensureResume(ctx context.Context, conn *sql.Conn) error {
+	var hasUsers int
+	if err := conn.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users'`).Scan(&hasUsers); err != nil {
+		return err
+	}
+	if hasUsers > 0 {
+		columns := []struct {
+			name string
+			def  string
+		}{
+			{name: "skill_description", def: "VARCHAR(8192) NOT NULL DEFAULT ''"},
+			{name: "signing_alg", def: "VARCHAR(32) NOT NULL DEFAULT ''"},
+			{name: "signing_public_key", def: "VARCHAR(128) NOT NULL DEFAULT ''"},
+		}
+		for _, col := range columns {
+			var n int
+			if err := conn.QueryRowContext(ctx, `
+				SELECT COUNT(*) FROM information_schema.COLUMNS
+				WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = ?`, col.name).Scan(&n); err != nil {
+				return err
+			}
+			if n > 0 {
+				continue
+			}
+			stmt := fmt.Sprintf("ALTER TABLE users ADD COLUMN %s %s", col.name, col.def)
+			if _, err := conn.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("mysql users.%s: %w", col.name, err)
+			}
+		}
+	}
+	const ddl = `
+CREATE TABLE IF NOT EXISTS resume_entries (
+    id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(128) NOT NULL,
+    role VARCHAR(128) NOT NULL,
+    employer_name VARCHAR(128) NOT NULL,
+    employer_user_id VARCHAR(128) NOT NULL DEFAULT '',
+    start_ym VARCHAR(7) NOT NULL,
+    end_ym VARCHAR(7) NOT NULL DEFAULT '',
+    description VARCHAR(4000) NOT NULL DEFAULT '',
+    signature VARCHAR(128) NOT NULL DEFAULT '',
+    signature_alg VARCHAR(32) NOT NULL DEFAULT '',
+    signer_user_id VARCHAR(128) NOT NULL DEFAULT '',
+    signer_public_key VARCHAR(128) NOT NULL DEFAULT '',
+    signed_payload TEXT NOT NULL,
+    signed_at VARCHAR(40) NOT NULL DEFAULT '',
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_resume_entries_user (user_id, start_ym, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS resume_sign_requests (
+    id VARCHAR(64) NOT NULL,
+    entry_id VARCHAR(64) NOT NULL,
+    worker_user_id VARCHAR(128) NOT NULL,
+    employer_user_id VARCHAR(128) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    payload TEXT NOT NULL,
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_resume_req_worker (worker_user_id, created_at, id),
+    KEY idx_resume_req_employer (employer_user_id, status, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
 	return execScript(ctx, conn, ddl)
 }

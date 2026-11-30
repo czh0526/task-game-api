@@ -85,11 +85,11 @@ export function TaskList() {
 
   return (
     <Screen
-      title="任务列表"
+      title="需求列表"
       lede={
         signedIn
-          ? "「可接任务」向服务端要 assignable=me。其他页签仍加载市场，再按发布者和参与关系在本地过滤。状态和类型会传给 listTasks。"
-          : "公开浏览任务市场；状态和类型筛选会传给 listTasks。登录后可查看可接任务、我发布的和我参与的任务。"
+          ? "「可接任务」向服务端要 assignable=me。其他页签仍加载市场，再按雇主和参与关系在本地过滤。状态和类型会传给 listTasks。"
+          : "公开浏览家政需求；状态和类型筛选会传给 listTasks。登录后可查看可接的单、我发布的和我参与的。"
       }
     >
       <ErrorNote message={client ? error : clientError} />
@@ -174,7 +174,7 @@ export function TaskList() {
           {loading ? "加载中…" : nextCursor ? "加载更多" : "没有更多"}
         </button>
         <a className="btn primary" href={signedIn ? href.newTask : href.login}>
-          {signedIn ? "创建任务" : "登录后创建"}
+          {signedIn ? "发布需求" : "登录后发布"}
         </a>
       </div>
     </Screen>

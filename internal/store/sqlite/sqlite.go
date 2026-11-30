@@ -90,9 +90,12 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	}
 	// Avatar columns are additive, so older database files get them on startup.
 	if err := addColumns(ctx, db, "users", map[string]string{
-		"avatar":            "BLOB",
-		"avatar_updated_at": "TEXT NOT NULL DEFAULT ''",
-		"avatar_ref":        "TEXT NOT NULL DEFAULT ''",
+		"avatar":             "BLOB",
+		"avatar_updated_at":  "TEXT NOT NULL DEFAULT ''",
+		"avatar_ref":         "TEXT NOT NULL DEFAULT ''",
+		"skill_description":  "TEXT NOT NULL DEFAULT ''",
+		"signing_alg":        "TEXT NOT NULL DEFAULT ''",
+		"signing_public_key": "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}

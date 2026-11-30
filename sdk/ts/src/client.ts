@@ -44,6 +44,17 @@ import type {
   FriendRequestDirection,
   FriendRequestList,
   RemovedFriend,
+  WorkerProfile,
+  SkillUpdate,
+  SigningKey,
+  SigningKeyUpload,
+  ResumeEntry,
+  ResumeEntryInput,
+  DeletedResumeEntry,
+  ResumeVerificationRequest,
+  ResumeVerificationRequestList,
+  CreateResumeVerificationBody,
+  SignResumeBody,
   CreateFriendGroupBody,
   CreateFriendRequestBody,
   PatchFriendGroupBody,
@@ -486,6 +497,130 @@ export class TaskGameClient {
     return this.send(
       "GET",
       `${this.apiBase}/users/${segment(userId, "userId")}/scores`,
+      options,
+      undefined,
+      false,
+      "forbidden",
+    );
+  }
+
+  /** `GET /v1/me/profile`. Skill description and work resume for the caller. */
+  getMyProfile(options?: CallOptions): Promise<WorkerProfile> {
+    return this.send("GET", `${this.apiBase}/me/profile`, options, undefined, false, "forbidden");
+  }
+
+  /** `PATCH /v1/me/profile`. Replaces the skill description. Empty clears it. */
+  updateMyProfile(body: SkillUpdate, options?: CallOptions): Promise<WorkerProfile> {
+    return this.send("PATCH", `${this.apiBase}/me/profile`, options, body, true, "forbidden");
+  }
+
+  /**
+   * `PUT /v1/me/signing-key`. Registers an Ed25519 public key.
+   * The private key must stay on the client.
+   */
+  putMySigningKey(body: SigningKeyUpload, options?: CallOptions): Promise<SigningKey> {
+    return this.send("PUT", `${this.apiBase}/me/signing-key`, options, body, true, "forbidden");
+  }
+
+  /** `POST /v1/me/resume` → 201. Adds an unsigned work-resume entry. */
+  createResumeEntry(body: ResumeEntryInput, options?: CallOptions): Promise<ResumeEntry> {
+    return this.send("POST", `${this.apiBase}/me/resume`, options, body, true, "forbidden");
+  }
+
+  /** `PATCH /v1/me/resume/{entryId}`. A content change clears a stored signature. */
+  updateResumeEntry(entryId: string, body: ResumeEntryInput, options?: CallOptions): Promise<ResumeEntry> {
+    return this.send(
+      "PATCH",
+      `${this.apiBase}/me/resume/${segment(entryId, "entryId")}`,
+      options,
+      body,
+      true,
+      "forbidden",
+    );
+  }
+
+  /** `DELETE /v1/me/resume/{entryId}`. */
+  deleteResumeEntry(entryId: string, options?: CallOptions): Promise<DeletedResumeEntry> {
+    return this.send(
+      "DELETE",
+      `${this.apiBase}/me/resume/${segment(entryId, "entryId")}`,
+      options,
+      undefined,
+      false,
+      "forbidden",
+    );
+  }
+
+  /** `POST /v1/me/resume/{entryId}/verification-requests` → 201. */
+  createResumeVerificationRequest(
+    entryId: string,
+    body: CreateResumeVerificationBody,
+    options?: CallOptions,
+  ): Promise<ResumeVerificationRequest> {
+    return this.send(
+      "POST",
+      `${this.apiBase}/me/resume/${segment(entryId, "entryId")}/verification-requests`,
+      options,
+      body,
+      true,
+      "forbidden",
+    );
+  }
+
+  /** `GET /v1/me/resume-verification-requests`. `box` is `inbox` or `outbox`. */
+  listResumeVerificationRequests(
+    query?: { box?: "inbox" | "outbox" },
+    options?: CallOptions,
+  ): Promise<ResumeVerificationRequestList> {
+    const box = query?.box ? `?box=${encodeURIComponent(query.box)}` : "";
+    return this.send("GET", `${this.apiBase}/me/resume-verification-requests${box}`, options, undefined, false, "forbidden");
+  }
+
+  /** `POST /v1/resume-verification-requests/{requestId}/sign`. */
+  signResumeVerificationRequest(
+    requestId: string,
+    body: SignResumeBody,
+    options?: CallOptions,
+  ): Promise<ResumeEntry> {
+    return this.send(
+      "POST",
+      `${this.apiBase}/resume-verification-requests/${segment(requestId, "requestId")}/sign`,
+      options,
+      body,
+      true,
+      "forbidden",
+    );
+  }
+
+  /** `POST /v1/resume-verification-requests/{requestId}/decline`. */
+  declineResumeVerificationRequest(requestId: string, options?: CallOptions): Promise<ResumeVerificationRequest> {
+    return this.send(
+      "POST",
+      `${this.apiBase}/resume-verification-requests/${segment(requestId, "requestId")}/decline`,
+      options,
+      undefined,
+      false,
+      "forbidden",
+    );
+  }
+
+  /** `GET /v1/users/{userId}/profile`. Public skill description and resume. */
+  getUserProfile(userId: string, options?: CallOptions): Promise<WorkerProfile> {
+    return this.send(
+      "GET",
+      `${this.apiBase}/users/${segment(userId, "userId")}/profile`,
+      options,
+      undefined,
+      false,
+      "forbidden",
+    );
+  }
+
+  /** `GET /v1/users/{userId}/resume/{entryId}/verification`. Public signature check. */
+  verifyResumeEntry(userId: string, entryId: string, options?: CallOptions): Promise<ResumeEntry> {
+    return this.send(
+      "GET",
+      `${this.apiBase}/users/${segment(userId, "userId")}/resume/${segment(entryId, "entryId")}/verification`,
       options,
       undefined,
       false,

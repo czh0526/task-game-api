@@ -16,6 +16,7 @@ import {
 } from "../notifications";
 import { notifyProfile } from "../names";
 import { nicknameError, nicknameServerError } from "../person";
+import { href } from "../route";
 import { loggedOut } from "../settings";
 import { Button, ErrorNote, Field, OkNote, Screen } from "../ui";
 
@@ -153,9 +154,12 @@ export function Settings() {
   return (
     <Screen
       title="用户信息"
-      lede="好友和会话里只显示昵称。点别人的昵称会打开一对一会话，不需要先加好友。邮箱是登录账号，这里不能修改，密码也不在这一页更改。"
+      lede="好友和会话里只显示昵称。点别人的昵称会打开一对一会话，不需要先加好友。邮箱是登录账号，这里不能修改，密码也不在这一页更改。技能描述和工作履历在「我的履历」。"
     >
       {loading ? <p className="hint">正在读取资料…</p> : null}
+      <p className="hint">
+        <a href={href.profile}>去填写技能描述和工作履历</a>
+      </p>
       <form className="form card" onSubmit={onSubmit}>
         <Field label="昵称" hint="去掉首尾空白后 1 到 32 个字符。这是别人在好友和会话里看到的名字；还没设置时暂时显示用户 id 的后 6 位。">
           <input

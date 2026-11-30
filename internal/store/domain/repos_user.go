@@ -114,6 +114,130 @@ func (r *userRepo) ListScoreEvents(ctx context.Context, userID string, limit int
 	return repos.Users().ListScoreEvents(ctx, userID, limit)
 }
 
+func (r *userRepo) GetProfileExtras(ctx context.Context, id string) (model.ProfileExtras, error) {
+	repos, err := r.s.userRepos(ctx, id, false)
+	if err != nil {
+		return model.ProfileExtras{}, err
+	}
+	return repos.Users().GetProfileExtras(ctx, id)
+}
+
+func (r *userRepo) SetSkillDescription(ctx context.Context, id, skill string) error {
+	repos, err := r.s.userRepos(ctx, id, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().SetSkillDescription(ctx, id, skill)
+}
+
+func (r *userRepo) SetSigningKey(ctx context.Context, id, alg, publicKey string) error {
+	repos, err := r.s.userRepos(ctx, id, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().SetSigningKey(ctx, id, alg, publicKey)
+}
+
+func (r *userRepo) InsertResumeEntry(ctx context.Context, row model.ResumeEntry) error {
+	repos, err := r.s.userRepos(ctx, row.UserID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().InsertResumeEntry(ctx, row)
+}
+
+func (r *userRepo) UpdateResumeContent(ctx context.Context, row model.ResumeEntry) error {
+	repos, err := r.s.userRepos(ctx, row.UserID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().UpdateResumeContent(ctx, row)
+}
+
+func (r *userRepo) SetResumeSignature(ctx context.Context, row model.ResumeEntry) error {
+	repos, err := r.s.userRepos(ctx, row.UserID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().SetResumeSignature(ctx, row)
+}
+
+func (r *userRepo) GetResumeEntry(ctx context.Context, userID, entryID string) (model.ResumeEntry, error) {
+	repos, err := r.s.userRepos(ctx, userID, false)
+	if err != nil {
+		return model.ResumeEntry{}, err
+	}
+	return repos.Users().GetResumeEntry(ctx, userID, entryID)
+}
+
+func (r *userRepo) ListResumeEntries(ctx context.Context, userID string) ([]model.ResumeEntry, error) {
+	repos, err := r.s.userRepos(ctx, userID, false)
+	if err != nil {
+		return nil, err
+	}
+	return repos.Users().ListResumeEntries(ctx, userID)
+}
+
+func (r *userRepo) DeleteResumeEntry(ctx context.Context, userID, entryID string) error {
+	repos, err := r.s.userRepos(ctx, userID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().DeleteResumeEntry(ctx, userID, entryID)
+}
+
+func (r *userRepo) InsertResumeRequest(ctx context.Context, row model.ResumeSignRequest) error {
+	repos, err := r.s.userRepos(ctx, row.WorkerUserID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().InsertResumeRequest(ctx, row)
+}
+
+func (r *userRepo) UpdateResumeRequest(ctx context.Context, row model.ResumeSignRequest) error {
+	repos, err := r.s.userRepos(ctx, row.WorkerUserID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().UpdateResumeRequest(ctx, row)
+}
+
+func (r *userRepo) GetResumeRequest(ctx context.Context, id string) (model.ResumeSignRequest, error) {
+	return findAcross(r.s, ctx, plane.DomainUser, func(repos store.Repos) (model.ResumeSignRequest, error) {
+		return repos.Users().GetResumeRequest(ctx, id)
+	})
+}
+
+func (r *userRepo) ListResumeRequestsByWorker(ctx context.Context, userID string) ([]model.ResumeSignRequest, error) {
+	repos, err := r.s.userRepos(ctx, userID, false)
+	if err != nil {
+		return nil, err
+	}
+	return repos.Users().ListResumeRequestsByWorker(ctx, userID)
+}
+
+func (r *userRepo) ListResumeRequestsByEmployer(ctx context.Context, userID string) ([]model.ResumeSignRequest, error) {
+	return collectAcross(r.s, ctx, plane.DomainUser, func(repos store.Repos) ([]model.ResumeSignRequest, error) {
+		return repos.Users().ListResumeRequestsByEmployer(ctx, userID)
+	})
+}
+
+func (r *userRepo) CancelPendingResumeRequests(ctx context.Context, workerID, entryID string, now time.Time) error {
+	repos, err := r.s.userRepos(ctx, workerID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().CancelPendingResumeRequests(ctx, workerID, entryID, now)
+}
+
+func (r *userRepo) DeleteResumeRequests(ctx context.Context, workerID, entryID string) error {
+	repos, err := r.s.userRepos(ctx, workerID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().DeleteResumeRequests(ctx, workerID, entryID)
+}
+
 // --------------------------------------------------------------- friends ----
 
 type friendRepo struct{ s *Store }

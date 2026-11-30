@@ -1,0 +1,253 @@
+package resume
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"taskgame/internal/store/sqlite"
+)
+
+func TestCanonicalMatchesDocumentedLayout(t *testing.T) {
+	got := Canonical(SignBody{
+		EntryID:        "rsm_abc",
+		WorkerUserID:   "usr_w",
+		Role:           "clean",
+		EmployerUserID: "usr_e",
+		EmployerName:   "Li",
+		Start:          "2024-01",
+		End:            "2024-06",
+		Description:    "weekly",
+		SignerUserID:   "usr_e",
+	})
+	want := "taskgame.resume.v1\n" +
+		"entry_id\n7\nrsm_abc\n" +
+		"worker_user_id\n5\nusr_w\n" +
+		"role\n5\nclean\n" +
+		"employer_user_id\n5\nusr_e\n" +
+		"employer_name\n2\nLi\n" +
+		"start\n7\n2024-01\n" +
+		"end\n7\n2024-06\n" +
+		"description\n6\nweekly\n" +
+		"signer_user_id\n5\nusr_e\n"
+	if got != want {
+		t.Fatalf("canonical mismatch\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestSignVerifyAndEditClearsValidity(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open("file:"+filepath.Join(t.TempDir(), "resume.db")+"?mode=rwc", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	svc := New(st)
+	svc.now = func() time.Time { return time.Date(2026, 11, 30, 2, 0, 0, 0, time.UTC) }
+
+	const worker = "usr_worker"
+	const employer = "usr_boss"
+	if _, err := st.Users().Ensure(ctx, employer, svc.now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Users().SetNickname(ctx, employer, "李阿姨"); err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+	if _, err := svc.RegisterSigningKey(ctx, employer, AlgEd25519, pubB64); err != nil {
+		t.Fatal(err)
+	}
+
+	entry, err := svc.CreateEntry(ctx, worker, EntryInput{
+		Role:           "日常保洁",
+		EmployerName:   "李家",
+		EmployerUserID: employer,
+		Start:          "2024-01",
+		End:            "2024-06",
+		Description:    "每周两次上门保洁",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Status != StatusUnsigned || entry.Valid {
+		t.Fatalf("new entry should be unsigned: %+v", entry.Status)
+	}
+
+	req, err := svc.RequestVerification(ctx, worker, entry.ID, employer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Status != ReqPending || !req.ContentMatches {
+		t.Fatalf("request %+v matches=%v", req.Status, req.ContentMatches)
+	}
+	sig := ed25519.Sign(priv, []byte(req.Payload))
+	signed, err := svc.Sign(ctx, employer, req.ID, base64.StdEncoding.EncodeToString(sig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !signed.Valid || signed.Status != StatusVerified {
+		t.Fatalf("signed status %s valid %v", signed.Status, signed.Valid)
+	}
+	if signed.SignerUserID != employer || signed.SignerNickname != "李阿姨" || signed.SignerPublicKey != pubB64 {
+		t.Fatalf("signer id=%s nick=%s key changed", signed.SignerUserID, signed.SignerNickname)
+	}
+	again, err := svc.Verify(ctx, worker, entry.ID)
+	if err != nil || !again.Valid {
+		t.Fatalf("verify %+v %v", again.Valid, err)
+	}
+
+	// A leftover signature must not stay valid if the description changes,
+	// even when the stored signature columns are not cleared.
+	tampered := signed.ResumeEntry
+	tampered.Description = "改成每天上门"
+	if status, ok := Assess(tampered); status != StatusInvalid || ok {
+		t.Fatalf("stale signature assessed %s %v", status, ok)
+	}
+	rewritten := tampered
+	rewritten.SignedPayload = Canonical(BodyFromEntry(rewritten))
+	if status, ok := Assess(rewritten); status != StatusInvalid || ok {
+		t.Fatalf("rewritten payload with old signature assessed %s %v", status, ok)
+	}
+
+	edited, err := svc.UpdateEntry(ctx, worker, entry.ID, EntryInput{
+		Role:           "日常保洁",
+		EmployerName:   "李家",
+		EmployerUserID: employer,
+		Start:          "2024-01",
+		End:            "2024-06",
+		Description:    "改成每天上门",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited.Status != StatusUnsigned || edited.Valid || edited.Signature != "" || edited.SignedPayload != "" {
+		t.Fatalf("edit should clear validity: status=%s sig=%q payload=%q", edited.Status, edited.Signature, edited.SignedPayload)
+	}
+	checked, err := svc.Verify(ctx, worker, entry.ID)
+	if err != nil || checked.Valid || checked.Status != StatusUnsigned {
+		t.Fatalf("verify after edit valid=%v status=%s err=%v", checked.Valid, checked.Status, err)
+	}
+}
+
+func TestSignRejectsStaleRequestAndWrongKey(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open("file:"+filepath.Join(t.TempDir(), "resume.db")+"?mode=rwc", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	svc := New(st)
+	const worker = "usr_worker"
+	const employer = "usr_boss"
+	if _, err := st.Users().Ensure(ctx, employer, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RegisterSigningKey(ctx, employer, AlgEd25519, base64.StdEncoding.EncodeToString(pub)); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := svc.CreateEntry(ctx, worker, EntryInput{
+		Role: "钟点工", EmployerName: "王家", EmployerUserID: employer, Start: "2023-03", Description: "做饭",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := svc.RequestVerification(ctx, worker, entry.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := ed25519.Sign(priv, []byte(req.Payload))
+	if _, err := svc.RegisterSigningKey(ctx, employer, AlgEd25519, base64.StdEncoding.EncodeToString(otherPub)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Sign(ctx, employer, req.ID, base64.StdEncoding.EncodeToString(bad)); err == nil {
+		t.Fatal("signature under the previous key must be rejected")
+	}
+	if _, err := svc.RegisterSigningKey(ctx, employer, AlgEd25519, base64.StdEncoding.EncodeToString(pub)); err != nil {
+		t.Fatal(err)
+	}
+	// Change the row without going through UpdateEntry, which cancels pending
+	// requests. A still-pending request must not accept the old signature.
+	current, err := st.Users().GetResumeEntry(ctx, worker, entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Description = "做饭加收纳"
+	current.UpdatedAt = time.Now().UTC()
+	if err := st.Users().UpdateResumeContent(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	good := ed25519.Sign(priv, []byte(req.Payload))
+	if _, err := svc.Sign(ctx, employer, req.ID, base64.StdEncoding.EncodeToString(good)); err == nil {
+		t.Fatal("sign after an edit must fail")
+	}
+	stored, err := st.Users().GetResumeRequest(ctx, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != ReqStale {
+		t.Fatalf("request status %s, want stale", stored.Status)
+	}
+	view, err := svc.Verify(ctx, worker, entry.ID)
+	if err != nil || view.Valid || view.Signature != "" {
+		t.Fatalf("unsigned after failed sign: valid=%v sig=%q err=%v", view.Valid, view.Signature, err)
+	}
+}
+
+func TestSameContentKeepsSignature(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open("file:"+filepath.Join(t.TempDir(), "resume.db")+"?mode=rwc", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	svc := New(st)
+	const worker = "usr_worker"
+	const employer = "usr_boss"
+	if _, err := st.Users().Ensure(ctx, employer, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RegisterSigningKey(ctx, employer, AlgEd25519, base64.StdEncoding.EncodeToString(pub)); err != nil {
+		t.Fatal(err)
+	}
+	in := EntryInput{Role: "月嫂", EmployerName: "赵家", EmployerUserID: employer, Start: "2022-08", End: "2023-02", Description: "住家"}
+	entry, err := svc.CreateEntry(ctx, worker, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := svc.RequestVerification(ctx, worker, entry.ID, employer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(req.Payload)))
+	signed, err := svc.Sign(ctx, employer, req.ID, sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := svc.UpdateEntry(ctx, worker, entry.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !kept.Valid || kept.Signature != signed.Signature {
+		t.Fatal("saving the same content should keep the signature")
+	}
+}

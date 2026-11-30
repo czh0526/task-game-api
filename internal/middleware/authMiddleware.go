@@ -103,9 +103,8 @@ func (m *AuthMiddleware) Handle(next http.HandlerFunc) http.HandlerFunc {
 
 // isPublicRead reports GET requests that only read public data: the market
 // listing (GET /v1/tasks), a single task detail (GET /v1/tasks/{taskId}), a
-// user's public scores (GET /v1/users/{userId}/scores), and that user's stored
-// avatar (GET /v1/users/{userId}/avatar). Mutations and all other routes stay
-// protected.
+// user's public scores, avatar, housekeeping profile, and resume signature
+// check. Mutations and all other routes stay protected.
 func isPublicRead(r *http.Request) bool {
 	if r.Method != http.MethodGet {
 		return false
@@ -123,10 +122,13 @@ func isPublicRead(r *http.Request) bool {
 	}
 	const usersPrefix = "/v1/users/"
 	if strings.HasPrefix(path, usersPrefix) {
-		// Exactly /v1/users/{userId}/scores and /v1/users/{userId}/avatar are
-		// public; other user routes and trailing sub-paths stay protected.
+		// Public reads: scores, avatar, the housekeeping profile, and one resume
+		// entry's signature check. Mutations and other user routes stay protected.
 		parts := strings.Split(strings.TrimPrefix(path, usersPrefix), "/")
-		return len(parts) == 2 && parts[0] != "" && (parts[1] == "scores" || parts[1] == "avatar")
+		if len(parts) == 2 && parts[0] != "" && (parts[1] == "scores" || parts[1] == "avatar" || parts[1] == "profile") {
+			return true
+		}
+		return len(parts) == 4 && parts[0] != "" && parts[1] == "resume" && parts[2] != "" && parts[3] == "verification"
 	}
 	return false
 }

@@ -97,8 +97,9 @@ export function TopBar({
 
   const primary = [
     { label: "首页", href: href.home, active: route.name === "home", public: true },
-    { label: "任务", href: href.tasks, active: route.name === "tasks" || route.name === "task", public: false },
-    { label: "发布", href: href.newTask, active: route.name === "new", public: false },
+    { label: "需求", href: href.tasks, active: route.name === "tasks" || route.name === "task", public: false },
+    { label: "发需求", href: href.newTask, active: route.name === "new", public: false },
+    { label: "履历", href: href.profile, active: route.name === "profile" || route.name === "worker", public: false },
     { label: "邀请", href: href.invites, active: route.name === "invites", public: false },
     { label: "好友", href: href.friends, active: route.name === "friends", public: false },
     { label: "积分", href: href.scores, active: route.name === "scores", public: false },
@@ -123,11 +124,11 @@ export function TopBar({
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <a className="topbar-brand" href={href.home} aria-label="任务游戏首页">
-          <span className="topbar-logo" aria-hidden="true">任</span>
+        <a className="topbar-brand" href={href.home} aria-label="家政服务首页">
+          <span className="topbar-logo" aria-hidden="true">家</span>
           <span className="topbar-brand-text">
-            <strong>任务游戏</strong>
-            <small>TASK GAME</small>
+            <strong>家政服务</strong>
+            <small>HOME CARE</small>
           </span>
         </a>
 
@@ -183,6 +184,7 @@ export function TopBar({
                     <strong title={settings.userId}>{label}</strong>
                     <span className="mono" title={settings.userId}>{settings.userId}</span>
                   </div>
+                  <a role="menuitem" href={href.profile}>我的履历</a>
                   <a role="menuitem" href={href.settings}>用户信息</a>
                   <a role="menuitem" href={href.friends}>好友</a>
                   <a role="menuitem" href={href.invites}>邀请</a>

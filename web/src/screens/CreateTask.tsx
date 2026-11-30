@@ -139,7 +139,7 @@ export function CreateTask() {
       patch({
         ...common,
         title: "选定发布标题",
-        description: "两名执行者各提交一份。发布者确认时选定 submission_id。结算规则是 winner_take_all。",
+        description: "两名服务者各提交一份。雇主确认时选定 submission_id。结算规则是 winner_take_all。",
         location: "远程",
         urgency: "within_3_days",
         executorRequirements: "agent, experienced",
@@ -151,7 +151,7 @@ export function CreateTask() {
       ...common,
       paymentMode: "one_shot",
       title: "撰写发布页",
-      description: "4 名设计、2 名文案。默认统一结算：坐满后由发布者开始，全部提交后再一次确认。退出后席位重新开放，退出者佣金和能力分都是 0。",
+      description: "4 名设计、2 名文案。默认统一结算：坐满后由雇主开始，全部提交后再一次确认。退出后席位重新开放，退出者佣金和能力分都是 0。",
       location: "北京",
       urgency: "other",
       executorRequirements: "human, experienced",
@@ -268,12 +268,12 @@ export function CreateTask() {
   const sumLine = milestoneSumLabel(form.amount, form.milestones);
 
   return (
-    <Screen title="创建任务" lede="创建后状态是 draft。注资把 payment.amount 放进托管，状态变为 open。分阶段任务同样一次注资全部金额。">
+    <Screen title="发布需求" lede="发布一项家政需求。创建后状态是 draft。注资把 payment.amount 放进托管，状态变为 open。分阶段需求同样一次注资全部金额。">
       <ErrorNote message={client ? error : clientError} />
       {!actingAsPublisher ? (
         <p className="banner warn">
           当前调用身份是 <code className="mono">{settings.userId || "未填写"}</code>
-          。任务的 publisher_id 以密钥对应的用户为准。演示三条路径时，先在左侧切换到发布者开发密钥。
+          。任务的 publisher_id 以密钥对应的用户为准。演示三条路径时，先在左侧切换到雇主开发密钥。
         </p>
       ) : null}
 
@@ -559,7 +559,7 @@ export function CreateTask() {
               <input value={form.slots} inputMode="numeric" onChange={(event) => patch({ slots: event.target.value })} />
             </Field>
             <p className="hint">
-              settlement_rule = winner_take_all。一次性支付时，多名执行者都提交后，确认必须带 submission_id。分阶段时，每一阶段以第一份提交进入待确认，确认带 milestone_id。
+              settlement_rule = winner_take_all。一次性支付时，多名服务者都提交后，确认必须带 submission_id。分阶段时，每一阶段以第一份提交进入待确认，确认带 milestone_id。
             </p>
           </div>
         ) : null}
@@ -586,8 +586,8 @@ export function CreateTask() {
             </fieldset>
             <p className="hint">
               {form.settlementMode === "per_seat"
-                ? "分别结算：任一席位入席后即可提交。确认时带 role_id，只拨付该席份额，其余继续托管。空席确认会把该份额退回发布者。不需要 start。"
-                : "统一结算（默认）：席位在 open 时坐满，发布者 start 后才开始。每一席都提交后才能一次确认。开始前退出任务仍是 open；开始后退出席位重开，任务保持 active。"}
+                ? "分别结算：任一席位入席后即可提交。确认时带 role_id，只拨付该席份额，其余继续托管。空席确认会把该份额退回雇主。不需要 start。"
+                : "统一结算（默认）：席位在 open 时坐满，雇主 start 后才开始。每一席都提交后才能一次确认。开始前退出任务仍是 open；开始后退出席位重开，任务保持 active。"}
               {" "}
               on_dropout = replace。按「角色 × 人数」填写。未勾选手动调整时，请求发送角色模板：quantity 是人数，share_bps 是这一角色的合计，各角色相加为 10000。服务端展开席位。人数为 1 时席位 id 就是基础 id；大于 1 时是 <code className="mono">基础id_1</code> … <code className="mono">基础id_人数</code>。10000 在全部席位间均分，余数在最后几席。
             </p>

@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_updated_at VARCHAR(40) NOT NULL DEFAULT '',
     -- When set, the JPEG lives in the BlobStore and avatar is empty.
     avatar_ref VARCHAR(128) NOT NULL DEFAULT '',
+    skill_description VARCHAR(8192) NOT NULL DEFAULT '',
+    signing_alg VARCHAR(32) NOT NULL DEFAULT '',
+    signing_public_key VARCHAR(128) NOT NULL DEFAULT '',
     PRIMARY KEY (id),
     UNIQUE KEY idx_users_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -267,6 +270,41 @@ CREATE TABLE IF NOT EXISTS friend_group_members (
     group_id VARCHAR(64) NOT NULL,
     PRIMARY KEY (owner_id, friend_user_id),
     KEY idx_friend_group_members_group (group_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS resume_entries (
+    id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(128) NOT NULL,
+    role VARCHAR(128) NOT NULL,
+    employer_name VARCHAR(128) NOT NULL,
+    employer_user_id VARCHAR(128) NOT NULL DEFAULT '',
+    start_ym VARCHAR(7) NOT NULL,
+    end_ym VARCHAR(7) NOT NULL DEFAULT '',
+    description VARCHAR(4000) NOT NULL DEFAULT '',
+    signature VARCHAR(128) NOT NULL DEFAULT '',
+    signature_alg VARCHAR(32) NOT NULL DEFAULT '',
+    signer_user_id VARCHAR(128) NOT NULL DEFAULT '',
+    signer_public_key VARCHAR(128) NOT NULL DEFAULT '',
+    signed_payload TEXT NOT NULL,
+    signed_at VARCHAR(40) NOT NULL DEFAULT '',
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_resume_entries_user (user_id, start_ym, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS resume_sign_requests (
+    id VARCHAR(64) NOT NULL,
+    entry_id VARCHAR(64) NOT NULL,
+    worker_user_id VARCHAR(128) NOT NULL,
+    employer_user_id VARCHAR(128) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    payload TEXT NOT NULL,
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_resume_req_worker (worker_user_id, created_at, id),
+    KEY idx_resume_req_employer (employer_user_id, status, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS idempotency_keys (

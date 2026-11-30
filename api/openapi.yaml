@@ -1346,6 +1346,319 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /me/profile:
+    get:
+      tags: [Users]
+      summary: Caller's skill description and work resume
+      operationId: getMyProfile
+      description: |
+        Requires Bearer or X-Api-Key. Creates a user row for development API-key
+        callers who do not have one yet. skill_description may be empty.
+        Resume entries the caller has not had signed are status `unsigned`.
+      responses:
+        '200':
+          description: Caller profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkerProfile' }
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    patch:
+      tags: [Users]
+      summary: Replace the caller's skill description
+      operationId: updateMyProfile
+      description: |
+        Sets skill_description. Empty clears it. At most 2000 characters.
+        Does not change the nickname, email, or signing key. No Idempotency-Key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkillUpdate' }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkerProfile' }
+        '400':
+          description: Skill description is too long or contains control characters
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /me/signing-key:
+    put:
+      tags: [Users]
+      summary: Register the caller's Ed25519 public key
+      operationId: putMySigningKey
+      description: |
+        Binds a standard-base64 32-byte Ed25519 public key to the caller.
+        The private key is never sent and is not stored. Replacing the key does
+        not invalidate signatures already stored on resume entries, because each
+        signature keeps the public key that signed it. No Idempotency-Key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SigningKeyUpload' }
+      responses:
+        '200':
+          description: Registered public key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SigningKey' }
+        '400':
+          description: Key is not Ed25519 or is not 32 raw bytes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /me/resume:
+    post:
+      tags: [Users]
+      summary: Add an unsigned work-resume entry
+      operationId: createResumeEntry
+      description: |
+        The caller may store up to 30 entries. employer_user_id, when set, must
+        be a different existing platform user. A new entry is unsigned.
+        Returns 201. No Idempotency-Key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResumeEntryInput' }
+      responses:
+        '201':
+          description: Created entry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumeEntry' }
+        '400':
+          description: Invalid dates, text, or unknown employer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /me/resume/{entryId}:
+    patch:
+      tags: [Users]
+      summary: Edit a resume entry
+      operationId: updateResumeEntry
+      description: |
+        Replaces the entry content. If any signed field changes, the stored
+        signature is cleared and pending verification requests for the entry
+        are cancelled. Saving the same content keeps a valid signature.
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResumeEntryInput' }
+      responses:
+        '200':
+          description: Updated entry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumeEntry' }
+        '404':
+          description: Entry not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Users]
+      summary: Delete a resume entry
+      operationId: deleteResumeEntry
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedResumeEntry' }
+        '404':
+          description: Entry not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /me/resume/{entryId}/verification-requests:
+    post:
+      tags: [Users]
+      summary: Ask a former employer to sign a resume entry
+      operationId: createResumeVerificationRequest
+      description: |
+        The employer must be a different platform user. The server stores the
+        canonical payload (taskgame.resume.v1). The employer signs those exact
+        UTF-8 bytes with the private key whose public key is registered on
+        their account. A new request cancels older pending requests for the
+        same entry. Returns 201.
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                employer_user_id: { type: string }
+      responses:
+        '201':
+          description: Pending request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumeVerificationRequest' }
+        '400':
+          description: Employer is missing or is not a platform user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /me/resume-verification-requests:
+    get:
+      tags: [Users]
+      summary: List resume signature requests
+      operationId: listResumeVerificationRequests
+      description: |
+        box=inbox (default) lists requests where the caller is the former employer.
+        box=outbox lists requests the caller sent. Requests live on the worker's
+        store and the inbox is gathered across user shards.
+      parameters:
+        - name: box
+          in: query
+          schema: { type: string, enum: [inbox, outbox] }
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumeVerificationRequestList' }
+  /resume-verification-requests/{requestId}/sign:
+    post:
+      tags: [Users]
+      summary: Sign a resume entry as the former employer
+      operationId: signResumeVerificationRequest
+      description: |
+        The caller must be the requested employer and must already have an
+        Ed25519 public key on the account. signature is the standard-base64
+        Ed25519 signature of the request payload. The server checks it against
+        the account public key and against the entry's current canonical form.
+        A content change makes the request stale and does not mark the entry verified.
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signature]
+              properties:
+                signature: { type: string }
+      responses:
+        '200':
+          description: Signed entry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumeEntry' }
+        '400':
+          description: Signature does not verify
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Request is not pending, or the entry changed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /resume-verification-requests/{requestId}/decline:
+    post:
+      tags: [Users]
+      summary: Decline a resume signature request
+      operationId: declineResumeVerificationRequest
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Declined request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumeVerificationRequest' }
+  /users/{userId}/profile:
+    get:
+      tags: [Users]
+      summary: Public skill description and work resume
+      operationId: getUserProfile
+      security: []
+      description: |
+        Public. Anyone can read a worker's skill description and resume,
+        including signature material needed to verify an entry offline.
+        Email is not included.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Worker profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkerProfile' }
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /users/{userId}/resume/{entryId}/verification:
+    get:
+      tags: [Users]
+      summary: Recompute whether a resume signature is valid
+      operationId: verifyResumeEntry
+      security: []
+      description: |
+        Public. Recomputes the canonical payload from the current entry and
+        checks the stored Ed25519 signature. valid is false when the entry is
+        unsigned or when the content no longer matches the signed bytes.
+        canonical_payload, public_key, and signature are returned so a client
+        can verify without trusting this boolean.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: entryId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Entry with a fresh verification result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumeEntry' }
+        '404':
+          description: Entry not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 components:
   securitySchemes:
     bearerAuth:
@@ -1466,6 +1779,134 @@ components:
         is_arbiter:
           type: boolean
           description: True when the caller is listed in Escrow.ArbiterUserIds.
+    SkillUpdate:
+      type: object
+      required: [skill_description]
+      properties:
+        skill_description:
+          type: string
+          maxLength: 2000
+          description: Housekeeping skill text. Empty clears it.
+    SigningKeyUpload:
+      type: object
+      required: [alg, public_key]
+      properties:
+        alg:
+          type: string
+          enum: [Ed25519]
+        public_key:
+          type: string
+          description: Standard base64 of the raw 32-byte Ed25519 public key.
+    SigningKey:
+      type: object
+      required: [alg, public_key, registered]
+      properties:
+        alg: { type: string }
+        public_key: { type: string }
+        registered: { type: boolean }
+    ResumeVerificationStatus:
+      type: string
+      enum: [unsigned, verified, invalid]
+    ResumeVerification:
+      type: object
+      required: [status, valid, alg, signature, public_key, signer_user_id, signer_nickname, signed_at, canonical_payload]
+      properties:
+        status: { $ref: '#/components/schemas/ResumeVerificationStatus' }
+        valid: { type: boolean }
+        alg: { type: string }
+        signature:
+          type: string
+          description: Standard base64 Ed25519 signature. Empty when unsigned.
+        public_key:
+          type: string
+          description: Public key that produced the signature, snapshotted at sign time.
+        signer_user_id: { type: string }
+        signer_nickname: { type: string }
+        signed_at: { type: string }
+        canonical_payload:
+          type: string
+          description: |
+            UTF-8 message that was signed, or the current canonical form when unsigned.
+            Version line `taskgame.resume.v1`, then each field as name, decimal byte
+            length, and raw bytes. Fields: entry_id, worker_user_id, role,
+            employer_user_id, employer_name, start, end, description, signer_user_id.
+    ResumeEntryInput:
+      type: object
+      required: [role, employer_name, start]
+      properties:
+        role: { type: string, maxLength: 40 }
+        employer_name: { type: string, maxLength: 80 }
+        employer_user_id: { type: string }
+        start:
+          type: string
+          description: YYYY-MM
+        end:
+          type: string
+          description: YYYY-MM, or empty for an ongoing engagement
+        description: { type: string, maxLength: 1000 }
+    ResumeEntry:
+      type: object
+      required: [id, user_id, role, employer_name, employer_user_id, start, end, description, created_at, updated_at, verification]
+      properties:
+        id: { type: string }
+        user_id: { type: string }
+        role: { type: string }
+        employer_name: { type: string }
+        employer_user_id: { type: string }
+        start: { type: string }
+        end: { type: string }
+        description: { type: string }
+        created_at: { type: string }
+        updated_at: { type: string }
+        verification: { $ref: '#/components/schemas/ResumeVerification' }
+    DeletedResumeEntry:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+    ResumeVerificationRequest:
+      type: object
+      required: [id, entry_id, worker_user_id, employer_user_id, status, payload, content_matches, entry_missing, created_at, updated_at]
+      properties:
+        id: { type: string }
+        entry_id: { type: string }
+        worker_user_id: { type: string }
+        worker_nickname: { type: string }
+        employer_user_id: { type: string }
+        employer_nickname: { type: string }
+        status:
+          type: string
+          enum: [pending, signed, declined, cancelled, stale]
+        payload:
+          type: string
+          description: Exact UTF-8 bytes the employer must sign.
+        role: { type: string }
+        employer_name: { type: string }
+        start: { type: string }
+        end: { type: string }
+        description: { type: string }
+        content_matches: { type: boolean }
+        entry_missing: { type: boolean }
+        created_at: { type: string }
+        updated_at: { type: string }
+    ResumeVerificationRequestList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ResumeVerificationRequest' }
+    WorkerProfile:
+      type: object
+      required: [user_id, nickname, skill_description, signing_key, resume]
+      properties:
+        user_id: { type: string }
+        nickname: { type: string }
+        skill_description: { type: string }
+        signing_key: { $ref: '#/components/schemas/SigningKey' }
+        resume:
+          type: array
+          items: { $ref: '#/components/schemas/ResumeEntry' }
     TaskKind:
       type: string
       enum: [exclusive, competitive, collaborative]

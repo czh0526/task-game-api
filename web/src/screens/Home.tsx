@@ -23,27 +23,27 @@ const CATEGORIES: Array<{
 }> = [
   {
     kind: "exclusive",
-    short: "单",
-    title: "单人任务",
+    short: "专",
+    title: "专属上门",
     en: "exclusive",
-    description: "一位执行者独立承接，提交后由发布者确认，也可按阶段交付。",
-    hot: ["设计", "写作", "翻译", "开发", "running", "urgent"],
+    description: "一位服务者上门，做完由雇主确认，也可以按阶段交付。",
+    hot: ["保洁", "月嫂", "育儿", "做饭", "收纳", "陪护"],
   },
   {
     kind: "competitive",
-    short: "竞",
-    title: "竞争任务",
+    short: "选",
+    title: "多人应征",
     en: "competitive",
-    description: "多人同时提交，发布者指定中标方案，赢家通吃全部托管。",
-    hot: ["设计", "方案", "创意", "logo", "命名"],
+    description: "多位服务者同时应征，雇主选定一位，报酬结算给中选的人。",
+    hot: ["钟点工", "开荒", "收纳", "做饭", "陪护"],
   },
   {
     kind: "collaborative",
     short: "协",
-    title: "协作任务",
+    title: "协作上门",
     en: "collaborative",
-    description: "多个席位按角色分工，支持分别结算或全员到齐后统一结算。",
-    hot: ["开发", "写作", "推广", "策划", "design"],
+    description: "保洁、收纳、看护等席位一起做，可以分别结算，也可以到齐后统一结算。",
+    hot: ["保洁", "收纳", "看护", "做饭", "搬运"],
   },
 ];
 
@@ -246,8 +246,8 @@ export function Home() {
     const byNewest = [...facetItems].sort((a, b) => b.created_at.localeCompare(a.created_at));
     const byPay = [...facetItems].sort((a, b) => b.payment.amount - a.payment.amount);
     return [
-      { name: "紧急任务", tasks: byUrgency.slice(0, 5) },
-      { name: "最新任务", tasks: byNewest.slice(0, 5) },
+      { name: "紧急需求", tasks: byUrgency.slice(0, 5) },
+      { name: "最新需求", tasks: byNewest.slice(0, 5) },
       { name: "丰厚回报", tasks: byPay.slice(0, 5) },
     ];
   }, [facetItems]);
@@ -341,26 +341,26 @@ export function Home() {
   };
 
   return (
-    <Screen title="任务市场" lede="不用登录也能逛任务市场。按玩法、关键字和任务属性快速找到适合你的任务。">
+    <Screen title="家政需求" lede="不用登录也能看附近和最新的家政需求。按上门方式、关键字和服务要求找到合适的单。">
       <ErrorNote message={client ? error : clientError} />
 
       <div className="portal">
         {/* 1. 搜索条：品牌与登录入口已由全局顶栏统一提供，这里只保留搜索 */}
         <header className="portal-topbar">
-          <div className="portal-site-tag" title="本地任务市场">
-            <span className="portal-pin" aria-hidden="true">●</span> 在线任务站
+          <div className="portal-site-tag" title="本地家政需求">
+            <span className="portal-pin" aria-hidden="true">●</span> 在线家政
           </div>
           <form className="portal-search" role="search" onSubmit={submitSearch}>
             <input
               type="search"
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
-              placeholder="搜任务：标题、描述、关键字"
-              aria-label="全文搜索任务"
+              placeholder="搜需求：保洁、月嫂、陪护…"
+              aria-label="全文搜索家政需求"
             />
             <button type="submit">搜索</button>
           </form>
-          <span className="portal-nav-count">共 {stats.total} 个任务</span>
+          <span className="portal-nav-count">共 {stats.total} 项需求</span>
         </header>
 
         {/* 2. 频道导航带：玩法频道用 URL 切到任务列表，首页是当前频道 */}
@@ -371,7 +371,7 @@ export function Home() {
             return category ? <a key={kind} href={href.tasksByKind(kind)}>{category.title}</a> : null;
           })}
           <span className="portal-nav-spacer" />
-          <span className="portal-nav-count">共 {stats.total} 个任务</span>
+          <span className="portal-nav-count">共 {stats.total} 项需求</span>
         </nav>
 
         {/* 3. 热门搜索词（密集文字链，参考分类门户的热词区） */}
@@ -392,9 +392,9 @@ export function Home() {
         ) : null}
 
         {/* 4. 推荐任务：固定三列——紧急 / 最新 / 丰厚回报 */}
-        <section className="portal-catalog" aria-label="推荐任务">
+        <section className="portal-catalog" aria-label="推荐需求">
           <div className="portal-section-head">
-            <h2>推荐任务</h2>
+            <h2>推荐需求</h2>
           </div>
           <div className="portal-catalog-grid">
             {recommendations.map((group, index) => (
@@ -413,7 +413,7 @@ export function Home() {
                       </a>
                     </li>
                   )) : (
-                    <li className="portal-cat-empty">暂无任务</li>
+                    <li className="portal-cat-empty">暂无需求</li>
                   )}
                 </ul>
               </div>
@@ -490,9 +490,9 @@ export function Home() {
               </p>
             ) : null}
 
-            <section className="portal-alltasks" aria-label="全部任务">
+            <section className="portal-alltasks" aria-label="全部需求">
               <div className="portal-section-head">
-                <h2>全部任务</h2>
+                <h2>全部需求</h2>
               </div>
               {keywordGroups.length > 0 ? (
                 <div className="portal-catalog-grid portal-cat-grid portal-cat-grid-2">
@@ -530,16 +530,16 @@ export function Home() {
                   })}
                 </div>
               ) : (
-                <p className="portal-cat-empty">{loading ? "正在加载…" : "当前范围内暂无任务。"}</p>
+                <p className="portal-cat-empty">{loading ? "正在加载…" : "当前范围内暂无需求。"}</p>
               )}
             </section>
           </div>
 
           <aside className="portal-side">
             <section className="portal-side-card">
-              <h3>任务概览</h3>
+              <h3>需求概览</h3>
               <div className="portal-stats">
-                <div><strong>{stats.total}</strong><span>匹配任务</span></div>
+                <div><strong>{stats.total}</strong><span>匹配需求</span></div>
                 <div><strong>{stats.open}</strong><span>招募中</span></div>
                 {signedIn ? <div><strong>{stats.mine}</strong><span>与我相关</span></div> : null}
               </div>
@@ -556,8 +556,8 @@ export function Home() {
             </section>
 
             <section className="portal-side-card portal-publish">
-              <h3>想发布任务？</h3>
-              <p className="portal-side-hint">登录后即可发布单人、竞争或协作任务，并设置关键字与任务属性。</p>
+              <h3>想找家政服务？</h3>
+              <p className="portal-side-hint">登录后可以发布专属上门、多人应征或协作上门的需求，并写上地点、时限和服务要求。</p>
               <a className="portal-publish-btn" href={signedIn ? href.newTask : href.login}>{signedIn ? "立即发布" : "登录后发布"}</a>
             </section>
           </aside>

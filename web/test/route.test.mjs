@@ -42,6 +42,8 @@ test("protected routes are defined by the URL, not sign-in state", () => {
   assert.equal(isProtectedRoute({ name: "friends" }), true);
   assert.equal(isProtectedRoute({ name: "conversation", id: "c1" }), true);
   assert.equal(isProtectedRoute({ name: "settings" }), true);
+  assert.equal(isProtectedRoute({ name: "profile" }), true);
+  assert.equal(isProtectedRoute({ name: "worker", id: "usr_a" }), false);
   assert.equal(isProtectedRoute({ name: "scores" }), true);
   assert.equal(isProtectedRoute({ name: "invites" }), true);
 });
@@ -67,4 +69,6 @@ test("existing task routes still parse", () => {
   assert.deepEqual(parseRoute("#/tasks/new"), { name: "new" });
   assert.deepEqual(parseRoute("#/tasks/task_123"), { name: "task", id: "task_123" });
   assert.deepEqual(parseRoute("#/friends"), { name: "friends" });
+  assert.deepEqual(parseRoute("#/profile"), { name: "profile" });
+  assert.deepEqual(parseRoute("#/users/usr_worker"), { name: "worker", id: "usr_worker" });
 });

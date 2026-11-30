@@ -11,13 +11,13 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
 };
 
 export const KIND_LABEL: Record<TaskKind, string> = {
-  exclusive: "单人",
-  competitive: "竞争",
-  collaborative: "协作",
+  exclusive: "专属上门",
+  competitive: "多人应征",
+  collaborative: "协作上门",
 };
 
 export const ASSIGNEE_POLICY_LABEL: Record<string, string> = {
-  specific: "指定执行人",
+  specific: "指定服务者",
   criteria: "按条件接单",
   open: "开放接单",
 };

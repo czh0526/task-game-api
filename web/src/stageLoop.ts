@@ -127,7 +127,7 @@ function cancelFrozenReason(task: CancelTaskView): string | null {
  * still refund unfinished seats. Returns null only if the server should accept.
  */
 export function cancelReason(task: CancelTaskView, me: string | undefined): string | null {
-  if (!me || me !== task.publisher_id) return "只有发布者可以取消";
+  if (!me || me !== task.publisher_id) return "只有雇主可以取消";
   if (task.status === "draft" || task.status === "open") return cancelFrozenReason(task);
   if (task.status === "active") {
     const perSeat = task.kind === "collaborative" && task.collaborative?.settlement_mode === "per_seat";
@@ -189,12 +189,12 @@ export function milestoneNextStep(task: StageTask): string | null {
       task.kind === "competitive"
         ? "这一阶段以第一份完成通知为准，结算或退回返工前不能再通知。"
         : "发起结算只拨付这一阶段，任务会回到进行中。";
-    return `等待发布者结算阶段 ${stage.id}（${stage.amount} 积分）。${lock}`;
+    return `等待雇主结算阶段 ${stage.id}（${stage.amount} 积分）。${lock}`;
   }
   if (task.status === "active" && pending.length > 0) {
-    return `等待执行者通知完成阶段：${pending.map((milestone) => milestone.id).join("、")}。同一时间只能有一个阶段处于待结算。`;
+    return `等待服务者通知完成阶段：${pending.map((milestone) => milestone.id).join("、")}。同一时间只能有一个阶段处于待结算。`;
   }
-  if (task.status === "open") return "等待执行者接单。注资已经包含全部分阶段金额。";
+  if (task.status === "open") return "等待服务者接单。注资已经包含全部分阶段金额。";
   return null;
 }
 

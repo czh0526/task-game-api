@@ -14,24 +14,28 @@ import { CreateTask } from "./screens/CreateTask";
 import { Friends } from "./screens/Friends";
 import { Home } from "./screens/Home";
 import { Invites } from "./screens/Invites";
+import { Profile } from "./screens/Profile";
 import { Scores } from "./screens/Scores";
 import { Settings } from "./screens/Settings";
 import { TaskDetail } from "./screens/TaskDetail";
 import { TaskList } from "./screens/TaskList";
+import { WorkerProfileScreen } from "./screens/WorkerProfile";
 import { cx, ErrorNote } from "./ui";
 import { UserCardHost } from "./userCard";
 
 const TITLES: Record<string, string> = {
   home: "首页",
   auth: "登录",
-  tasks: "任务列表",
-  new: "创建任务",
-  task: "任务详情",
+  tasks: "需求列表",
+  new: "发布需求",
+  task: "需求详情",
   scores: "积分",
   conversation: "会话",
   invites: "邀请",
   friends: "好友",
   settings: "用户信息",
+  profile: "我的履历",
+  worker: "服务者档案",
 };
 
 export function App() {
@@ -78,8 +82,8 @@ export function App() {
   }, [route]);
 
   useEffect(() => {
-    const page = route.name === "auth" && route.mode === "register" ? "注册" : (TITLES[route.name] ?? "任务游戏");
-    document.title = `${page} · 任务游戏`;
+    const page = route.name === "auth" && route.mode === "register" ? "注册" : (TITLES[route.name] ?? "家政服务");
+    document.title = `${page} · 家政服务`;
   }, [route]);
 
   return (
@@ -117,6 +121,10 @@ function renderRoute(route: Route, gateOpen: boolean) {
       return gateOpen ? <GatePlaceholder /> : <Friends />;
     case "settings":
       return gateOpen ? <GatePlaceholder /> : <Settings />;
+    case "profile":
+      return gateOpen ? <GatePlaceholder /> : <Profile />;
+    case "worker":
+      return <WorkerProfileScreen key={route.id} userId={route.id} />;
     case "conversation":
       return gateOpen ? <GatePlaceholder /> : <Conversation key={route.id} id={route.id} />;
     default:

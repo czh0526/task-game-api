@@ -73,6 +73,28 @@ type UserRepo interface {
 	ApplyScore(ctx context.Context, id string, deltaIntegrity, deltaAbility int64) error
 	AddScoreEvent(ctx context.Context, ev model.ScoreEvent) error
 	ListScoreEvents(ctx context.Context, userID string, limit int) ([]model.ScoreEvent, error)
+
+	// GetProfileExtras reads the skill description and the account-bound
+	// signing public key. ErrNotFound when the user row is missing.
+	GetProfileExtras(ctx context.Context, id string) (model.ProfileExtras, error)
+	SetSkillDescription(ctx context.Context, id, skill string) error
+	SetSigningKey(ctx context.Context, id, alg, publicKey string) error
+
+	InsertResumeEntry(ctx context.Context, row model.ResumeEntry) error
+	// UpdateResumeContent replaces the visible fields and clears any signature.
+	UpdateResumeContent(ctx context.Context, row model.ResumeEntry) error
+	SetResumeSignature(ctx context.Context, row model.ResumeEntry) error
+	GetResumeEntry(ctx context.Context, userID, entryID string) (model.ResumeEntry, error)
+	ListResumeEntries(ctx context.Context, userID string) ([]model.ResumeEntry, error)
+	DeleteResumeEntry(ctx context.Context, userID, entryID string) error
+
+	InsertResumeRequest(ctx context.Context, row model.ResumeSignRequest) error
+	UpdateResumeRequest(ctx context.Context, row model.ResumeSignRequest) error
+	GetResumeRequest(ctx context.Context, id string) (model.ResumeSignRequest, error)
+	ListResumeRequestsByWorker(ctx context.Context, userID string) ([]model.ResumeSignRequest, error)
+	ListResumeRequestsByEmployer(ctx context.Context, userID string) ([]model.ResumeSignRequest, error)
+	CancelPendingResumeRequests(ctx context.Context, workerID, entryID string, now time.Time) error
+	DeleteResumeRequests(ctx context.Context, workerID, entryID string) error
 }
 
 type TaskRepo interface {

@@ -176,6 +176,12 @@ type (
 		TaskId         string   `path:"taskId" json:"-"`
 		IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
 		UserIds        []string `json:"user_ids"`
+		RoleId         string   `json:"role_id,optional"`
+	}
+	RemoveSeatReq {
+		TaskId         string `path:"taskId" json:"-"`
+		RoleId         string `path:"roleId" json:"-"`
+		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 	}
 	SetAssigneesReq {
 		TaskId         string   `path:"taskId" json:"-"`
@@ -311,6 +317,115 @@ type (
 	}
 	PatchMeReq {
 		Nickname string `json:"nickname,optional"`
+	}
+	SigningKey {
+		Alg        string `json:"alg"`
+		PublicKey  string `json:"public_key"`
+		Registered bool   `json:"registered"`
+	}
+	ResumeVerification {
+		Status           string `json:"status"`
+		Valid            bool   `json:"valid"`
+		Alg              string `json:"alg"`
+		Signature        string `json:"signature"`
+		PublicKey        string `json:"public_key"`
+		SignerUserId     string `json:"signer_user_id"`
+		SignerNickname   string `json:"signer_nickname"`
+		SignedAt         string `json:"signed_at"`
+		CanonicalPayload string `json:"canonical_payload"`
+	}
+	ResumeEntry {
+		Id             string             `json:"id"`
+		UserId         string             `json:"user_id"`
+		Role           string             `json:"role"`
+		EmployerName   string             `json:"employer_name"`
+		EmployerUserId string             `json:"employer_user_id"`
+		Start          string             `json:"start"`
+		End            string             `json:"end"`
+		Description    string             `json:"description"`
+		CreatedAt      string             `json:"created_at"`
+		UpdatedAt      string             `json:"updated_at"`
+		Verification   ResumeVerification `json:"verification"`
+	}
+	WorkerProfile {
+		UserId           string        `json:"user_id"`
+		Nickname         string        `json:"nickname"`
+		SkillDescription string        `json:"skill_description"`
+		SigningKey       SigningKey    `json:"signing_key"`
+		Resume           []ResumeEntry `json:"resume"`
+	}
+	PatchMyProfileReq {
+		SkillDescription string `json:"skill_description"`
+	}
+	PutSigningKeyReq {
+		Alg       string `json:"alg"`
+		PublicKey string `json:"public_key"`
+	}
+	CreateResumeEntryReq {
+		Role           string `json:"role"`
+		EmployerName   string `json:"employer_name"`
+		EmployerUserId string `json:"employer_user_id,optional"`
+		Start          string `json:"start"`
+		End            string `json:"end,optional"`
+		Description    string `json:"description,optional"`
+	}
+	UpdateResumeEntryReq {
+		EntryId        string `path:"entryId" json:"-"`
+		Role           string `json:"role"`
+		EmployerName   string `json:"employer_name"`
+		EmployerUserId string `json:"employer_user_id,optional"`
+		Start          string `json:"start"`
+		End            string `json:"end,optional"`
+		Description    string `json:"description,optional"`
+	}
+	DeleteResumeEntryReq {
+		EntryId string `path:"entryId" json:"-"`
+	}
+	DeletedResumeEntry {
+		Id string `json:"id"`
+	}
+	CreateResumeVerificationReq {
+		EntryId        string `path:"entryId" json:"-"`
+		EmployerUserId string `json:"employer_user_id,optional"`
+	}
+	ListResumeVerificationReq {
+		Box string `form:"box,optional"`
+	}
+	ResumeVerificationRequest {
+		Id               string `json:"id"`
+		EntryId          string `json:"entry_id"`
+		WorkerUserId     string `json:"worker_user_id"`
+		WorkerNickname   string `json:"worker_nickname"`
+		EmployerUserId   string `json:"employer_user_id"`
+		EmployerNickname string `json:"employer_nickname"`
+		Status           string `json:"status"`
+		Payload          string `json:"payload"`
+		Role             string `json:"role"`
+		EmployerName     string `json:"employer_name"`
+		Start            string `json:"start"`
+		End              string `json:"end"`
+		Description      string `json:"description"`
+		ContentMatches   bool   `json:"content_matches"`
+		EntryMissing     bool   `json:"entry_missing"`
+		CreatedAt        string `json:"created_at"`
+		UpdatedAt        string `json:"updated_at"`
+	}
+	ResumeVerificationRequestList {
+		Items []ResumeVerificationRequest `json:"items"`
+	}
+	SignResumeVerificationReq {
+		RequestId string `path:"requestId" json:"-"`
+		Signature string `json:"signature"`
+	}
+	DeclineResumeVerificationReq {
+		RequestId string `path:"requestId" json:"-"`
+	}
+	GetUserProfileReq {
+		UserId string `path:"userId" json:"-"`
+	}
+	VerifyResumeEntryReq {
+		UserId  string `path:"userId" json:"-"`
+		EntryId string `path:"entryId" json:"-"`
 	}
 	PutMeAvatarReq {
 		Image string `json:"image"`
@@ -487,6 +602,9 @@ service taskgame {
 	@handler setAssignees
 	put /tasks/:taskId/assignees (SetAssigneesReq) returns (Task)
 
+	@handler removeSeat
+	post /tasks/:taskId/seats/:roleId/remove (RemoveSeatReq) returns (Task)
+
 	@handler dropoutTask
 	post /tasks/:taskId/dropout (DropoutTaskReq) returns (Task)
 }
@@ -553,6 +671,42 @@ service taskgame {
 	// Returns image/jpeg bytes, not JSON. AvatarSummary is a schema placeholder.
 	@handler getUserAvatar
 	get /users/:userId/avatar (GetUserAvatarReq) returns (AvatarSummary)
+
+	@handler getMyProfile
+	get /me/profile returns (WorkerProfile)
+
+	@handler updateMyProfile
+	patch /me/profile (PatchMyProfileReq) returns (WorkerProfile)
+
+	@handler putMySigningKey
+	put /me/signing-key (PutSigningKeyReq) returns (SigningKey)
+
+	@handler createResumeEntry
+	post /me/resume (CreateResumeEntryReq) returns (ResumeEntry)
+
+	@handler updateResumeEntry
+	patch /me/resume/:entryId (UpdateResumeEntryReq) returns (ResumeEntry)
+
+	@handler deleteResumeEntry
+	delete /me/resume/:entryId (DeleteResumeEntryReq) returns (DeletedResumeEntry)
+
+	@handler createResumeVerificationRequest
+	post /me/resume/:entryId/verification-requests (CreateResumeVerificationReq) returns (ResumeVerificationRequest)
+
+	@handler listResumeVerificationRequests
+	get /me/resume-verification-requests (ListResumeVerificationReq) returns (ResumeVerificationRequestList)
+
+	@handler signResumeVerificationRequest
+	post /resume-verification-requests/:requestId/sign (SignResumeVerificationReq) returns (ResumeEntry)
+
+	@handler declineResumeVerificationRequest
+	post /resume-verification-requests/:requestId/decline (DeclineResumeVerificationReq) returns (ResumeVerificationRequest)
+
+	@handler getUserProfile
+	get /users/:userId/profile (GetUserProfileReq) returns (WorkerProfile)
+
+	@handler verifyResumeEntry
+	get /users/:userId/resume/:entryId/verification (VerifyResumeEntryReq) returns (ResumeEntry)
 }
 
 @server (
