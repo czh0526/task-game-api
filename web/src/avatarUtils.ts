@@ -81,6 +81,16 @@ export function resumePhotoInputError(file: { size: number; type: string }): str
   return null;
 }
 
+/**
+ * Owner preview may use the JPEG data URL just uploaded. Everyone else uses the
+ * absolute API URL. A root-relative photo.url is not a valid img src on the Vite origin.
+ */
+export function galleryPhotoSrc(local: string | undefined, absolute: string | undefined): string {
+  if (local) return local;
+  if (absolute && /^https?:\/\//.test(absolute)) return absolute;
+  return "";
+}
+
 /** Decoded byte length of a base64 data URL payload. */
 export function dataUrlBinarySize(dataUrl: string): number {
   const comma = dataUrl.indexOf(",");

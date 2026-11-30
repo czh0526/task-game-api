@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { isTaskGameError, type ResumeEntry, type ResumePhoto, type WorkerProfile } from "taskgame-client";
-import { fileToResumePhotoDataUrl } from "./avatarUtils";
+import { fileToResumePhotoDataUrl, galleryPhotoSrc } from "./avatarUtils";
 import { useApp } from "./context";
 import { ageLabel } from "./idAge";
 import { Button } from "./ui";
@@ -31,23 +31,44 @@ export function PhotoGallery({
 }) {
   const { client } = useApp();
   const [busy, setBusy] = useState(false);
+  const [localById, setLocalById] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<Array<{ key: string; dataUrl: string; id?: string }>>([]);
   const items = photos ?? [];
+  const savedIds = items.map((photo) => photo.id).join("\n");
+
+  useEffect(() => {
+    const known = new Set(savedIds ? savedIds.split("\n") : []);
+    setPending((prev) => {
+      const next = prev.filter((item) => !item.id || !known.has(item.id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [savedIds]);
 
   async function upload(files: FileList | null) {
     if (!client || !files?.length) return;
     setBusy(true);
     try {
-      let room = RESUME_PHOTO_LIMIT - items.length;
+      let room = RESUME_PHOTO_LIMIT - items.length - pending.length;
       for (const file of files) {
         if (room <= 0) {
           onError?.("最多 5 张个人照片");
           break;
         }
         const image = await fileToResumePhotoDataUrl(file);
-        await client.createResumePhoto({ image });
+        const key = `up-${Date.now()}-${room}`;
+        setPending((prev) => [...prev, { key, dataUrl: image }]);
+        let created: ResumePhoto;
+        try {
+          created = await client.createResumePhoto({ image });
+        } catch (err) {
+          setPending((prev) => prev.filter((item) => item.key !== key));
+          throw err;
+        }
+        setLocalById((prev) => ({ ...prev, [created.id]: image }));
+        setPending((prev) => prev.map((item) => (item.key === key ? { ...item, id: created.id } : item)));
         room -= 1;
+        await onChanged?.();
       }
-      await onChanged?.();
     } catch (err) {
       onError?.(photoUploadMessage(err));
     } finally {
@@ -60,6 +81,12 @@ export function PhotoGallery({
     setBusy(true);
     try {
       await client.deleteResumePhoto(photoId);
+      setLocalById((prev) => {
+        if (!(photoId in prev)) return prev;
+        const next = { ...prev };
+        delete next[photoId];
+        return next;
+      });
       await onChanged?.();
     } catch (err) {
       onError?.(err instanceof Error ? err.message : "删除照片失败");
@@ -86,13 +113,25 @@ export function PhotoGallery({
     }
   }
 
+  const known = new Set(items.map((photo) => photo.id));
+  const pendingVisible = pending.filter((item) => !item.id || !known.has(item.id));
+
   return (
     <div className="photo-gallery">
-      {items.length === 0 ? <p className="hint">还没有个人照片。</p> : null}
+      {items.length === 0 && pendingVisible.length === 0 ? <p className="hint">还没有个人照片。</p> : null}
       <ul className="photo-list">
+        {pendingVisible.map((item) => (
+          <li key={item.key}>
+            <img src={item.dataUrl} alt={item.id ? "个人照片" : "上传中"} />
+            {item.id ? null : <p className="hint photo-pending-label">上传中…</p>}
+          </li>
+        ))}
         {items.map((photo, index) => (
           <li key={photo.id}>
-            <img src={client ? client.getResumePhoto(userId, photo.id) : photo.url} alt={`个人照片 ${index + 1}`} />
+            <PhotoThumb
+              src={galleryPhotoSrc(editable ? localById[photo.id] : undefined, client?.getResumePhoto(userId, photo.id))}
+              alt={`个人照片 ${index + 1}`}
+            />
             {editable ? (
               <div className="photo-actions">
                 <Button type="button" kind="ghost" disabled={busy || index === 0} onClick={() => void move(index, -1)}>
@@ -117,7 +156,7 @@ export function PhotoGallery({
             accept="image/jpeg,image/png,image/gif"
             multiple
             hidden
-            disabled={busy || items.length >= RESUME_PHOTO_LIMIT}
+            disabled={busy || items.length + pending.length >= RESUME_PHOTO_LIMIT}
             onChange={(event) => {
               const files = event.target.files;
               event.target.value = "";
@@ -128,6 +167,12 @@ export function PhotoGallery({
       ) : null}
     </div>
   );
+}
+
+function PhotoThumb({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) return <p className="photo-missing">照片暂时无法显示</p>;
+  return <img src={src} alt={alt} onError={() => setFailed(true)} />;
 }
 
 export function PersonalFacts({ profile, empty }: { profile: WorkerProfile; empty: string }) {

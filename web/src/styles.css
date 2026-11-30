@@ -1207,6 +1207,13 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
 .photo-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
 .photo-list li { width: 160px; }
 .photo-list img { width: 160px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+.photo-pending-label { margin: 4px 0 0; }
+.photo-missing {
+  width: 160px; height: 120px; margin: 0; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  padding: 8px; border-radius: 8px; border: 1px solid var(--line);
+  background: #f6f1e8; color: var(--ink-soft); font-size: 0.8rem;
+}
 .photo-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .person-with-resume { display: inline-flex; align-items: center; gap: 6px; }
 .resume-jump { font-size: 0.78rem; }

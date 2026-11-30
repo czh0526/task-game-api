@@ -5,6 +5,7 @@ import {
   avatarUrl,
   cropSquare,
   dataUrlBinarySize,
+  galleryPhotoSrc,
   getAvatarVersion,
   notifyAvatar,
   pickJpegUnderLimit,
@@ -83,4 +84,13 @@ test("jpeg quality steps down until the binary output is within 1MB", () => {
 
 test("a jpeg that stays over 1MB at the lowest quality is rejected", () => {
   assert.throws(() => pickJpegUnderLimit(() => jpegDataUrl(2 * 1024 * 1024)), /单张照片不能超过 1MB/);
+});
+
+test("gallery preview prefers the local data URL and never a root-relative path", () => {
+  const local = "data:image/jpeg;base64,YQ==";
+  const absolute = "http://127.0.0.1:8891/v1/users/usr_a/resume-photos/rph_1";
+  assert.equal(galleryPhotoSrc(local, absolute), local);
+  assert.equal(galleryPhotoSrc(undefined, absolute), absolute);
+  assert.equal(galleryPhotoSrc(undefined, "/v1/users/usr_a/resume-photos/rph_1"), "");
+  assert.equal(galleryPhotoSrc("", absolute), absolute);
 });
