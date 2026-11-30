@@ -29,6 +29,9 @@ Host: 0.0.0.0
 Port: 8891
 Mode: dev
 Timeout: 10000
+# Resume photos are posted as a JSON data URL. Base64 is about 4/3 of the JPEG,
+# so a stored 1 MiB photo needs a body larger than the 1 MiB default.
+MaxBytes: 3145728
 CpuThreshold: 0
 Log:
   Mode: console

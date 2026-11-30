@@ -65,17 +65,49 @@ export async function fileToAvatarDataUrl(file: File): Promise<string> {
 /** Longest edge kept for a resume gallery photo, matching the server. */
 export const RESUME_PHOTO_MAX_EDGE = 1600;
 
+/** Stored JPEG must be at most 1 MiB. The original file may be larger. */
+export const RESUME_PHOTO_MAX_BYTES = 1024 * 1024;
+
+/** Skip decoding files so large the browser would hang. */
+export const RESUME_PHOTO_INPUT_CAP = 20 * 1024 * 1024;
+
+/** JPEG qualities tried until the binary output is within RESUME_PHOTO_MAX_BYTES. */
+export const RESUME_PHOTO_QUALITIES = [0.85, 0.8, 0.7, 0.6, 0.5];
+
+/** Reject a non-image or an original file over the safety cap. Size of a normal photo is not checked here. */
+export function resumePhotoInputError(file: { size: number; type: string }): string | null {
+  if (!file.type.startsWith("image/")) return "请选择 JPG、PNG 或 GIF 图片";
+  if (file.size > RESUME_PHOTO_INPUT_CAP) return "原图不能超过 20MB";
+  return null;
+}
+
+/** Decoded byte length of a base64 data URL payload. */
+export function dataUrlBinarySize(dataUrl: string): number {
+  const comma = dataUrl.indexOf(",");
+  const payload = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+  return Math.floor((payload.length * 3) / 4) - padding;
+}
+
+/**
+ * Encode a JPEG data URL, lowering quality until the binary JPEG is at most 1 MiB.
+ * `encode` is called with qualities 0.85, 0.8, 0.7, 0.6, then 0.5.
+ */
+export function pickJpegUnderLimit(encode: (quality: number) => string): string {
+  for (const quality of RESUME_PHOTO_QUALITIES) {
+    const encoded = encode(quality);
+    if (dataUrlBinarySize(encoded) <= RESUME_PHOTO_MAX_BYTES) return encoded;
+  }
+  throw new Error("单张照片不能超过 1MB");
+}
+
 /**
  * Read an image File and produce a JPEG data URL that keeps the aspect ratio
- * and shrinks the longest edge to 1600. The server stores the same shape.
+ * and shrinks the longest edge to 1600. The binary JPEG is at most 1 MiB.
  */
 export async function fileToResumePhotoDataUrl(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("请选择 JPG、PNG 或 GIF 图片");
-  }
-  if (file.size > 1024 * 1024) {
-    throw new Error("单张照片不能超过 1MB");
-  }
+  const rejected = resumePhotoInputError(file);
+  if (rejected) throw new Error(rejected);
   const objectUrl = URL.createObjectURL(file);
   const img = new Image();
   try {
@@ -99,7 +131,7 @@ export async function fileToResumePhotoDataUrl(file: File): Promise<string> {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.85);
+  return pickJpegUnderLimit((quality) => canvas.toDataURL("image/jpeg", quality));
 }
 
 const AVATAR_EVENT = "taskgame-avatar";

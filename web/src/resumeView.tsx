@@ -1,11 +1,20 @@
 import { useState } from "react";
-import type { ResumeEntry, ResumePhoto, WorkerProfile } from "taskgame-client";
+import { isTaskGameError, type ResumeEntry, type ResumePhoto, type WorkerProfile } from "taskgame-client";
 import { fileToResumePhotoDataUrl } from "./avatarUtils";
 import { useApp } from "./context";
 import { ageLabel } from "./idAge";
 import { Button } from "./ui";
 
 export const RESUME_PHOTO_LIMIT = 5;
+
+function photoUploadMessage(error: unknown): string {
+  if (isTaskGameError(error) && error.status === 413) return "照片太大，请换一张更小的图";
+  if (error instanceof Error) {
+    if (error.message === "HTTP 413" || error.message.includes(" 413")) return "照片太大，请换一张更小的图";
+    return error.message;
+  }
+  return "照片上传失败";
+}
 
 export function PhotoGallery({
   userId,
@@ -40,7 +49,7 @@ export function PhotoGallery({
       }
       await onChanged?.();
     } catch (err) {
-      onError?.(err instanceof Error ? err.message : "照片上传失败");
+      onError?.(photoUploadMessage(err));
     } finally {
       setBusy(false);
     }

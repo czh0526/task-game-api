@@ -269,7 +269,7 @@ export function Profile() {
 
       <section className="settings-block">
         <h2>个人照片</h2>
-        <p className="hint">可以上传 JPG、PNG 或 GIF。单张不超过 1M，最多 5 张。不上传也可以保存其它资料。头像仍在「用户信息」里单独设置。</p>
+        <p className="hint">可以上传 JPG、PNG 或 GIF。较大的照片会自动缩小，保存后单张不超过 1M，最多 5 张。不上传也可以保存其它资料。头像仍在「用户信息」里单独设置。</p>
         <PhotoGallery
           userId={settings.userId}
           photos={profile?.photos ?? []}
@@ -366,6 +366,7 @@ export function Profile() {
 
 function resumeError(error: unknown): string {
   const message = formatError(error);
+  if (message.includes("413")) return "照片太大，请换一张更小的图";
   if (message.includes("legal name")) return "姓名最长 40 个字，不能包含控制字符。";
   if (message.includes("gender")) return "性别请选男或女，或留空。";
   if (message.includes("hukou")) return "户口所在地最长 80 个字。";
