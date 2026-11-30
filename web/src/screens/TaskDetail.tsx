@@ -25,6 +25,7 @@ import { SenderName, UserRef } from "../names";
 import { href } from "../route";
 import {
   canInviteSeat,
+  canEditAssignees,
   canInviteTask,
   canRemoveSeat,
   cancelReason,
@@ -56,6 +57,8 @@ export function TaskDetail({ id }: { id: string }) {
   const [reviseReason, setReviseReason] = useState("");
   const [outcome, setOutcome] = useState<ResolutionOutcome>("pay_executor");
   const [inviteUser, setInviteUser] = useState("");
+  const [editingAssignees, setEditingAssignees] = useState(false);
+  const [assigneeDraft, setAssigneeDraft] = useState("");
   const [seatInviteUsers, setSeatInviteUsers] = useState<Record<string, string>>({});
   const [chatText, setChatText] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -250,15 +253,18 @@ export function TaskDetail({ id }: { id: string }) {
   const canResolve = disputed && resolveReason(task, me) === null;
   const canArbitrate = disputed && isArbiter;
   const canInvite = canInviteTask(me, task);
+  const canEdit = canEditAssignees(me, task);
+  const hasSpecificAssignees =
+    task.assignee_policy?.type === "specific" && (task.assignee_policy.user_ids ?? []).length > 0;
   const operationCount =
     Number(canFund) + Number(canStart) + Number(canConfirm) + Number(canRevise) + Number(canCancel) +
     Number(canDispute) + Number(canAccept) + Number(canSubmit) + Number(canDropout) +
-    Number(canResolve) + Number(canArbitrate) + Number(canInvite);
+    Number(canResolve) + Number(canArbitrate) + Number(canInvite) + Number(canEdit);
   const role = viewerRole(task, me);
   const tone = stageTone(task.status);
 
   return (
-    <Screen title={task.title}>
+    <Screen title={task.title} className="task-detail-page">
       <div className="task-top">
         <StatusPill status={task.status} />
         <KindPill kind={task.kind} />
@@ -664,48 +670,116 @@ export function TaskDetail({ id }: { id: string }) {
 
               {canInvite ? (
                 <Operation title="邀请执行者" description="邀请指定用户参与，按昵称选择。">
-                  {task.assignee_policy?.type === "specific" && (task.assignee_policy.user_ids ?? []).length > 0 ? (
+                  {hasSpecificAssignees ? (
                     <div className="invite-existing">
                       <span className="field-label">已指定执行人</span>
-                      <div className="person-list">
-                        {(task.assignee_policy.user_ids ?? []).map((userId) => (
-                          <UserRef key={userId} userId={userId} nameOnly />
-                        ))}
-                      </div>
+                      {editingAssignees ? (
+                        <>
+                          <InvitePicker
+                            value={assigneeDraft}
+                            onChange={setAssigneeDraft}
+                            disabled={pending !== null}
+                            label="指定执行人（修改后保存）"
+                          />
+                          <div className="invite-edit-actions">
+                            <Button
+                              type="button"
+                              pending={pending === "assignees"}
+                              disabled={pending !== null || inviteUserIds(assigneeDraft).length === 0}
+                              onClick={() =>
+                                void (async () => {
+                                  setPending("assignees");
+                                  setError(null);
+                                  try {
+                                    const updated = await client.setAssignees(
+                                      task.id,
+                                      { user_ids: inviteUserIds(assigneeDraft) },
+                                      { idempotencyKey: createIdempotencyKey("assignees") },
+                                    );
+                                    setTask(updated);
+                                    setEditingAssignees(false);
+                                  } catch (err) {
+                                    setError(formatError(err));
+                                  } finally {
+                                    setPending(null);
+                                  }
+                                })()
+                              }
+                            >
+                              保存指定执行人
+                            </Button>
+                            <Button
+                              type="button"
+                              kind="secondary"
+                              disabled={pending !== null}
+                              onClick={() => setEditingAssignees(false)}
+                            >
+                              取消
+                            </Button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="person-list">
+                            {(task.assignee_policy.user_ids ?? []).map((userId) => (
+                              <UserRef key={userId} userId={userId} nameOnly />
+                            ))}
+                          </div>
+                          {canEdit ? (
+                            <Button
+                              type="button"
+                              kind="secondary"
+                              className="invite-edit-trigger"
+                              title="修改指定执行人"
+                              disabled={pending !== null}
+                              onClick={() => {
+                                setAssigneeDraft((task.assignee_policy.user_ids ?? []).join(", "));
+                                setEditingAssignees(true);
+                              }}
+                            >
+                              修改执行人
+                            </Button>
+                          ) : null}
+                        </>
+                      )}
                     </div>
                   ) : null}
-                  <InvitePicker
-                    value={inviteUser}
-                    onChange={setInviteUser}
-                    disabled={pending !== null}
-                    label="邀请对象"
-                  />
-                  <Button
-                    type="button"
-                    pending={pending === "invite"}
-                    disabled={pending !== null || !inviteUser.trim()}
-                    onClick={() =>
-                      void (async () => {
-                        setPending("invite");
-                        setError(null);
-                        try {
-                          await client.createTaskInvites(
-                            task.id,
-                            { user_ids: inviteUser.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean) },
-                            { idempotencyKey: createIdempotencyKey("invite") },
-                          );
-                          setInviteUser("");
-                          setTask(await client.getTask(task.id));
-                        } catch (err) {
-                          setError(formatError(err));
-                        } finally {
-                          setPending(null);
+                  {!hasSpecificAssignees ? (
+                    <>
+                      <InvitePicker
+                        value={inviteUser}
+                        onChange={setInviteUser}
+                        disabled={pending !== null}
+                        label="邀请对象"
+                      />
+                      <Button
+                        type="button"
+                        pending={pending === "invite"}
+                        disabled={pending !== null || !inviteUser.trim()}
+                        onClick={() =>
+                          void (async () => {
+                            setPending("invite");
+                            setError(null);
+                            try {
+                              await client.createTaskInvites(
+                                task.id,
+                                { user_ids: inviteUser.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean) },
+                                { idempotencyKey: createIdempotencyKey("invite") },
+                              );
+                              setInviteUser("");
+                              setTask(await client.getTask(task.id));
+                            } catch (err) {
+                              setError(formatError(err));
+                            } finally {
+                              setPending(null);
+                            }
+                          })()
                         }
-                      })()
-                    }
-                  >
-                    发送邀请
-                  </Button>
+                      >
+                        发送邀请
+                      </Button>
+                    </>
+                  ) : null}
                 </Operation>
               ) : null}
             </div>

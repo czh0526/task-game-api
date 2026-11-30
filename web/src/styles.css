@@ -260,6 +260,14 @@ code.mono, .mono { font-family: var(--mono); font-size: 0.86em; }
 .btn.ghost, a.btn.ghost { background: transparent; border-color: transparent; color: var(--ink-soft); }
 .btn.compact { padding: 4px 10px; font-size: 0.85rem; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Task detail page: every action button uses the solid theme color. */
+.task-detail-page .btn,
+.task-detail-page a.btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
 .btn:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -769,6 +777,8 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 /* Already-designated executors shown above the invite picker in the action panel. */
 .invite-existing { display: grid; gap: 6px; width: 100%; }
 .invite-existing .field-label { font-weight: 650; }
+.invite-edit-trigger { justify-self: end; }
+.invite-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Invite picker: selected users show as nickname chips, never raw ids. */
 .invite-picker { display: grid; gap: 8px; width: 100%; }

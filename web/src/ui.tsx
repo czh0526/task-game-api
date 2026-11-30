@@ -6,9 +6,9 @@ export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
 }
 
-export function Screen({ title, lede, children }: { title: string; lede?: string; children: ReactNode }) {
+export function Screen({ title, lede, className, children }: { title: string; lede?: string; className?: string; children: ReactNode }) {
   return (
-    <section className="screen">
+    <section className={cx("screen", className)}>
       <header className="screen-head">
         <h1>{title}</h1>
         {lede ? <p>{lede}</p> : null}
