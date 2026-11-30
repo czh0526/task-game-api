@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -271,32 +272,26 @@ func ensureResume(ctx context.Context, conn *sql.Conn) error {
 			name string
 			def  string
 		}{
-			{name: "skill_description", def: "VARCHAR(8192) NOT NULL DEFAULT ''"},
 			{name: "legal_name", def: "VARCHAR(128) NOT NULL DEFAULT ''"},
 			{name: "gender", def: "VARCHAR(16) NOT NULL DEFAULT ''"},
 			{name: "age", def: "BIGINT NOT NULL DEFAULT 0"},
 			{name: "hukou", def: "VARCHAR(255) NOT NULL DEFAULT ''"},
 			{name: "id_number", def: "VARCHAR(32) NOT NULL DEFAULT ''"},
 			{name: "contact", def: "VARCHAR(255) NOT NULL DEFAULT ''"},
-			{name: "introduction", def: "VARCHAR(4000) NOT NULL DEFAULT ''"},
-			{name: "specialty", def: "VARCHAR(4000) NOT NULL DEFAULT ''"},
-			{name: "extra_note", def: "VARCHAR(4000) NOT NULL DEFAULT ''"},
 			{name: "signing_alg", def: "VARCHAR(32) NOT NULL DEFAULT ''"},
 			{name: "signing_public_key", def: "VARCHAR(128) NOT NULL DEFAULT ''"},
 		}
 		for _, col := range columns {
-			var n int
-			if err := conn.QueryRowContext(ctx, `
-				SELECT COUNT(*) FROM information_schema.COLUMNS
-				WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = ?`, col.name).Scan(&n); err != nil {
+			if err := ensureUserColumn(ctx, conn, col.name, col.def, false); err != nil {
 				return err
 			}
-			if n > 0 {
-				continue
-			}
-			stmt := fmt.Sprintf("ALTER TABLE users ADD COLUMN %s %s", col.name, col.def)
-			if _, err := conn.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("mysql users.%s: %w", col.name, err)
+		}
+		// These are TEXT, not wide VARCHAR. utf8mb4 VARCHAR(8192) plus several
+		// VARCHAR(4000) columns exceeds InnoDB's 65535-byte declared row limit.
+		// A database that already added them as VARCHAR is altered in place.
+		for _, name := range []string{"skill_description", "introduction", "specialty", "extra_note"} {
+			if err := ensureUserColumn(ctx, conn, name, "TEXT NOT NULL DEFAULT ('')", true); err != nil {
+				return err
 			}
 		}
 	}
@@ -335,6 +330,38 @@ CREATE TABLE IF NOT EXISTS resume_sign_requests (
     KEY idx_resume_req_employer (employer_user_id, status, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
 	return execScript(ctx, conn, ddl)
+}
+
+// ensureUserColumn adds a users column, or, when widenToText is set, changes an
+// existing short character type into TEXT so the declared row stays under 65535 bytes.
+func ensureUserColumn(ctx context.Context, conn *sql.Conn, name, def string, widenToText bool) error {
+	var dataType string
+	err := conn.QueryRowContext(ctx, `
+		SELECT COALESCE(DATA_TYPE, '') FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = ?`, name).Scan(&dataType)
+	if errors.Is(err, sql.ErrNoRows) {
+		stmt := fmt.Sprintf("ALTER TABLE users ADD COLUMN %s %s", name, def)
+		if _, execErr := conn.ExecContext(ctx, stmt); execErr != nil {
+			return fmt.Errorf("mysql users.%s: %w", name, execErr)
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !widenToText {
+		return nil
+	}
+	switch strings.ToLower(dataType) {
+	case "tinytext", "text", "mediumtext", "longtext", "blob", "tinyblob", "mediumblob", "longblob":
+		return nil
+	default:
+		stmt := fmt.Sprintf("ALTER TABLE users MODIFY COLUMN %s %s", name, def)
+		if _, execErr := conn.ExecContext(ctx, stmt); execErr != nil {
+			return fmt.Errorf("mysql users.%s text: %w", name, execErr)
+		}
+		return nil
+	}
 }
 
 func ensureUserAvatarColumns(ctx context.Context, conn *sql.Conn) error {
