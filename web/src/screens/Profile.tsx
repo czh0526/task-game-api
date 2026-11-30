@@ -221,7 +221,7 @@ export function Profile() {
         <h2>个人资料</h2>
         <form className="form resume-form" onSubmit={onSavePersonal}>
           <div className="form-grid">
-            <Field label="姓名" hint="履历上的姓名，和顶栏昵称分开。">
+            <Field label="姓名">
               <input value={personal.legal_name} maxLength={40} onChange={(event) => setPersonal({ ...personal, legal_name: event.target.value })} />
             </Field>
             <Field label="性别">
