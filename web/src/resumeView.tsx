@@ -188,14 +188,16 @@ export function ResumeList({
   );
 }
 
+/** Display period: `2021-04 ～ 2026-01`, or `2021-04 ～ 至今` when end is empty. */
+export function resumePeriod(start: string, end: string | null | undefined): string {
+  return `${start} ～ ${end?.trim() ? end.trim() : "至今"}`;
+}
+
 function ResumeItem({ entry }: { entry: ResumeEntry }) {
   const willing = Boolean(entry.employer_willing);
   return (
     <li className="resume-item">
-      <p className="resume-meta">
-        <span>开始时间 {entry.start}</span>
-        <span>结束时间 {entry.end || "至今"}</span>
-      </p>
+      <p className="resume-meta">{resumePeriod(entry.start, entry.end)}</p>
       {entry.description ? <p className="resume-desc">{entry.description}</p> : null}
       <p className="resume-meta">雇主是否愿意协助确认：{willing ? "愿意" : "不愿意"}</p>
       {willing && entry.employer_phone ? <p className="resume-meta">雇主电话 {entry.employer_phone}</p> : null}

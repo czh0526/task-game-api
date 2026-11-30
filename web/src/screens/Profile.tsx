@@ -3,7 +3,7 @@ import type { ResumeEntry, WorkerProfile } from "taskgame-client";
 import { useApp } from "../context";
 import { formatError, isAbort } from "../format";
 import { ageFromID, ageLabel } from "../idAge";
-import { PhotoGallery, ResumeList } from "../resumeView";
+import { PhotoGallery, ResumeList, resumePeriod } from "../resumeView";
 import { href } from "../route";
 import { Button, ErrorNote, Field, OkNote, Screen } from "../ui";
 
@@ -285,7 +285,7 @@ export function Profile() {
         <ul className="resume-actions">
           {(profile?.resume ?? []).map((entry) => (
             <li key={entry.id}>
-              <span>{entry.end ? `${entry.start} – ${entry.end}` : `${entry.start} – 至今`}</span>
+              <span>{resumePeriod(entry.start, entry.end)}</span>
               <Button type="button" kind="ghost" disabled={pending} onClick={() => beginEdit(entry)}>
                 编辑
               </Button>
