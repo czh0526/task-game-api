@@ -297,13 +297,17 @@ export function Profile() {
         </ul>
         <form className="form resume-form" onSubmit={onSaveEntry}>
           <h3>{editing ? "编辑这条工作经历" : "添加一条工作经历"}</h3>
-          <div className="form-grid">
+          <div className="resume-dates">
             <Field label="开始时间">
               <input type="month" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} />
             </Field>
-            <Field label="结束时间" hint="留空表示至今。">
+            <label className="field">
+              <span className="resume-end-label">
+                结束时间
+                <small>留空表示至今</small>
+              </span>
               <input type="month" value={draft.end} onChange={(event) => setDraft({ ...draft, end: event.target.value })} />
-            </Field>
+            </label>
           </div>
           <Field label="工作介绍">
             <textarea

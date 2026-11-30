@@ -1176,6 +1176,26 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
 .resume-page .settings-block h2 { margin-bottom: 6px; }
 .resume-form { gap: 8px; }
 .resume-form .form-grid { gap: 8px 12px; }
+.resume-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  align-items: start;
+}
+.resume-dates .field > span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 1.4em;
+  line-height: 1.4;
+}
+.resume-dates .field input { min-width: 0; }
+.resume-end-label small {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
 .resume-facts { margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .resume-fact-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; margin: 0; }
 .resume-fact-row > div { min-width: 0; }
