@@ -1,8 +1,33 @@
 import { useState } from "react";
-import type { ResumeEntry } from "taskgame-client";
+import type { ResumeEntry, WorkerProfile } from "taskgame-client";
 import { personLabel } from "./person";
 import { canonicalResume, verifyPayload } from "./resumeCrypto";
 import { Button } from "./ui";
+
+export function PersonalFacts({ profile, empty }: { profile: WorkerProfile; empty: string }) {
+  const rows: Array<[string, string]> = [
+    ["姓名", profile.legal_name],
+    ["性别", profile.gender],
+    ["年龄", profile.age > 0 ? `${profile.age} 岁` : ""],
+    ["户口所在地", profile.hukou],
+    ["身份证号", profile.id_number],
+    ["联系方式", profile.contact],
+    ["个人介绍", profile.introduction],
+    ["特长说明", profile.specialty],
+    ["其它补充", profile.extra],
+  ].filter((row): row is [string, string] => Boolean(row[1]));
+  if (rows.length === 0) return <p className="hint">{empty}</p>;
+  return (
+    <dl className="resume-facts">
+      {rows.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function VerifyBadge({ status }: { status: string }) {
   if (status === "verified") return <span className="verify-badge ok">已核验</span>;

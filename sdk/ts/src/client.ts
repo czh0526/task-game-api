@@ -45,7 +45,7 @@ import type {
   FriendRequestList,
   RemovedFriend,
   WorkerProfile,
-  SkillUpdate,
+  PersonalUpdate,
   SigningKey,
   SigningKeyUpload,
   ResumeEntry,
@@ -509,8 +509,8 @@ export class TaskGameClient {
     return this.send("GET", `${this.apiBase}/me/profile`, options, undefined, false, "forbidden");
   }
 
-  /** `PATCH /v1/me/profile`. Replaces the skill description. Empty clears it. */
-  updateMyProfile(body: SkillUpdate, options?: CallOptions): Promise<WorkerProfile> {
+  /** `PATCH /v1/me/profile`. Replaces the resume header. Does not change work-entry signatures. */
+  updateMyProfile(body: PersonalUpdate, options?: CallOptions): Promise<WorkerProfile> {
     return this.send("PATCH", `${this.apiBase}/me/profile`, options, body, true, "forbidden");
   }
 

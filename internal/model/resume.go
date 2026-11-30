@@ -2,11 +2,26 @@ package model
 
 import "time"
 
+// Personal is the worker's own resume header. It is not covered by a
+// former-employer's signature. Specialty is the 特长说明; the older
+// skill_description column is only a fallback for rows saved before it.
+type Personal struct {
+	LegalName    string
+	Gender       string
+	Age          int64
+	Hukou        string
+	IDNumber     string
+	Contact      string
+	Introduction string
+	Specialty    string
+	Extra        string
+}
+
 // ProfileExtras is the housekeeping profile stored beside the user row.
 // SigningAlg empty means the account has no public key yet.
 type ProfileExtras struct {
-	UserID           string
-	SkillDescription string
+	UserID string
+	Personal
 	SigningAlg       string
 	SigningPublicKey string
 }

@@ -179,8 +179,8 @@ func (r *overlayUserRepo) GetProfileExtras(ctx context.Context, id string) (mode
 	return model.ProfileExtras{}, store.ErrNotFound
 }
 
-func (r *overlayUserRepo) SetSkillDescription(ctx context.Context, id, skill string) error {
-	return r.repoFor(ctx, id).SetSkillDescription(ctx, id, skill)
+func (r *overlayUserRepo) SetPersonal(ctx context.Context, id string, personal model.Personal) error {
+	return r.repoFor(ctx, id).SetPersonal(ctx, id, personal)
 }
 
 func (r *overlayUserRepo) SetSigningKey(ctx context.Context, id, alg, publicKey string) error {

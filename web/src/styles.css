@@ -1171,6 +1171,10 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
 .resume-actions { list-style: none; margin: 8px 0 16px; padding: 0; }
 .resume-actions li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
 .resume-skill { white-space: pre-wrap; }
+.resume-facts { margin: 0; }
+.resume-facts > div { display: grid; grid-template-columns: 6.5em 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.resume-facts dt { margin: 0; color: var(--ink-soft); }
+.resume-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .person-with-resume { display: inline-flex; align-items: center; gap: 6px; }
 .resume-jump { font-size: 0.78rem; }
 .form textarea { width: 100%; box-sizing: border-box; }

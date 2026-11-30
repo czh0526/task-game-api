@@ -74,10 +74,10 @@ type UserRepo interface {
 	AddScoreEvent(ctx context.Context, ev model.ScoreEvent) error
 	ListScoreEvents(ctx context.Context, userID string, limit int) ([]model.ScoreEvent, error)
 
-	// GetProfileExtras reads the skill description and the account-bound
+	// GetProfileExtras reads the resume header and the account-bound
 	// signing public key. ErrNotFound when the user row is missing.
 	GetProfileExtras(ctx context.Context, id string) (model.ProfileExtras, error)
-	SetSkillDescription(ctx context.Context, id, skill string) error
+	SetPersonal(ctx context.Context, id string, personal model.Personal) error
 	SetSigningKey(ctx context.Context, id, alg, publicKey string) error
 
 	InsertResumeEntry(ctx context.Context, row model.ResumeEntry) error

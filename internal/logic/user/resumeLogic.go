@@ -42,7 +42,17 @@ func (l *ResumeLogic) UpdateMyProfile(req *types.PatchMyProfileReq) (*types.Work
 	if req == nil {
 		req = &types.PatchMyProfileReq{}
 	}
-	view, err := l.svcCtx.Resume.SetSkill(l.ctx, userID, req.SkillDescription)
+	view, err := l.svcCtx.Resume.SetPersonal(l.ctx, userID, model.Personal{
+		LegalName:    req.LegalName,
+		Gender:       req.Gender,
+		Age:          req.Age,
+		Hukou:        req.Hukou,
+		IDNumber:     req.IDNumber,
+		Contact:      req.Contact,
+		Introduction: req.Introduction,
+		Specialty:    req.Specialty,
+		Extra:        req.Extra,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -225,9 +235,17 @@ func profileDTO(view resume.ProfileView) *types.WorkerProfile {
 		entries = append(entries, entryDTO(entry))
 	}
 	return &types.WorkerProfile{
-		UserId:           view.UserID,
-		Nickname:         view.Nickname,
-		SkillDescription: view.SkillDescription,
+		UserId:       view.UserID,
+		Nickname:     view.Nickname,
+		LegalName:    view.Personal.LegalName,
+		Gender:       view.Personal.Gender,
+		Age:          view.Personal.Age,
+		Hukou:        view.Personal.Hukou,
+		IDNumber:     view.Personal.IDNumber,
+		Contact:      view.Personal.Contact,
+		Introduction: view.Personal.Introduction,
+		Specialty:    view.Personal.Specialty,
+		Extra:        view.Personal.Extra,
 		SigningKey: types.SigningKey{
 			Alg:        view.SigningAlg,
 			PublicKey:  view.SigningPublicKey,

@@ -4,7 +4,7 @@ import { useApp } from "../context";
 import { formatError, isAbort } from "../format";
 import { personLabel } from "../person";
 import { href } from "../route";
-import { ResumeList } from "../resumeView";
+import { PersonalFacts, ResumeList } from "../resumeView";
 import { ErrorNote, Screen } from "../ui";
 
 /** Public worker page: skill description and resume, including signature status. */
@@ -39,11 +39,11 @@ export function WorkerProfileScreen({ userId }: { userId: string }) {
   return (
     <Screen
       title={title}
-      lede="技能描述和工作履历。标成「已核验」的经历由前雇主用自己的密钥签名，任何人都可以再核验一次。"
+      lede="个人资料和分段工作经历。标成「已核验」的经历由前雇主签名。身份证号在这里只显示部分数字。"
     >
       {self ? (
         <p className="hint">
-          这是你的公开档案。<a href={href.profile}>编辑技能与履历</a>
+          这是别人看到的档案，身份证号已打码。<a href={href.profile}>回到我的履历可看完整号码并修改</a>
         </p>
       ) : null}
       {loading ? <p className="hint">正在读取档案…</p> : null}
@@ -51,11 +51,11 @@ export function WorkerProfileScreen({ userId }: { userId: string }) {
       {profile ? (
         <>
           <section className="settings-block">
-            <h2>技能描述</h2>
-            <p className="resume-skill">{profile.skill_description || "这位服务者还没有填写技能描述。"}</p>
+            <h2>个人资料</h2>
+            <PersonalFacts profile={profile} empty="这位服务者还没有填写个人资料。" />
           </section>
           <section className="settings-block">
-            <h2>工作履历</h2>
+            <h2>工作经历</h2>
             <ResumeList entries={profile.resume ?? []} />
           </section>
         </>

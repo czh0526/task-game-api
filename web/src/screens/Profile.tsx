@@ -19,10 +19,48 @@ interface Draft {
 
 const EMPTY: Draft = { role: "", employer_name: "", employer_user_id: "", start: "", end: "", description: "" };
 
+interface PersonalDraft {
+  legal_name: string;
+  gender: string;
+  age: string;
+  hukou: string;
+  id_number: string;
+  contact: string;
+  introduction: string;
+  specialty: string;
+  extra: string;
+}
+
+const EMPTY_PERSONAL: PersonalDraft = {
+  legal_name: "",
+  gender: "",
+  age: "",
+  hukou: "",
+  id_number: "",
+  contact: "",
+  introduction: "",
+  specialty: "",
+  extra: "",
+};
+
+function personalFromProfile(profile: WorkerProfile): PersonalDraft {
+  return {
+    legal_name: profile.legal_name ?? "",
+    gender: profile.gender ?? "",
+    age: profile.age > 0 ? String(profile.age) : "",
+    hukou: profile.hukou ?? "",
+    id_number: profile.id_number ?? "",
+    contact: profile.contact ?? "",
+    introduction: profile.introduction ?? "",
+    specialty: profile.specialty ?? "",
+    extra: profile.extra ?? "",
+  };
+}
+
 export function Profile() {
   const { client, clientError, settings } = useApp();
   const [profile, setProfile] = useState<WorkerProfile | null>(null);
-  const [skill, setSkill] = useState("");
+  const [personal, setPersonal] = useState<PersonalDraft>(EMPTY_PERSONAL);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [editing, setEditing] = useState<string | null>(null);
   const [inbox, setInbox] = useState<ResumeVerificationRequest[]>([]);
@@ -52,7 +90,7 @@ export function Profile() {
       .then(([mine, incoming, outgoing, friendList]) => {
         if (ac.signal.aborted) return;
         setProfile(mine);
-        setSkill(mine.skill_description ?? "");
+        setPersonal(personalFromProfile(mine));
         setInbox(incoming.items ?? []);
         setOutbox(outgoing.items ?? []);
         setFriends(friendList ? friendOptions(friendList) : []);
@@ -75,22 +113,38 @@ export function Profile() {
       client.listResumeVerificationRequests({ box: "outbox" }),
     ]);
     setProfile(mine);
-    setSkill(mine.skill_description ?? "");
+    setPersonal(personalFromProfile(mine));
     setInbox(incoming.items ?? []);
     setOutbox(outgoing.items ?? []);
   }
 
-  async function onSaveSkill(event: FormEvent) {
+  async function onSavePersonal(event: FormEvent) {
     event.preventDefault();
     if (!client) return;
+    const ageText = personal.age.trim();
+    const age = ageText === "" ? 0 : Number(ageText);
+    if (!Number.isInteger(age) || age < 0 || age > 120) {
+      setError("年龄请填 1 到 120 的整数，或留空。");
+      return;
+    }
     setPending(true);
     setError(null);
     setNote(null);
     try {
-      const next = await client.updateMyProfile({ skill_description: skill.trim() });
+      const next = await client.updateMyProfile({
+        legal_name: personal.legal_name.trim(),
+        gender: personal.gender,
+        age,
+        hukou: personal.hukou.trim(),
+        id_number: personal.id_number.trim(),
+        contact: personal.contact.trim(),
+        introduction: personal.introduction.trim(),
+        specialty: personal.specialty.trim(),
+        extra: personal.extra.trim(),
+      });
       setProfile(next);
-      setSkill(next.skill_description ?? "");
-      setNote("技能描述已保存。");
+      setPersonal(personalFromProfile(next));
+      setNote("个人资料已保存。工作经历上的签名没有改变。");
     } catch (err) {
       setError(resumeError(err));
     } finally {
@@ -240,7 +294,7 @@ export function Profile() {
   return (
     <Screen
       title="我的履历"
-      lede="写清你会做的家政，以及做过哪些工作。前雇主用自己的密钥为一条经历签名后，别人就能核验它没有被改过。"
+      lede="填写个人资料，并按段写工作经历。前雇主只为某一段经历签名。改个人资料不会让已经核验过的经历失效。这里能看到完整身份证号；公开档案里只显示部分数字。"
     >
       {loading ? <p className="hint">正在读取履历…</p> : null}
       <p className="hint">
@@ -250,13 +304,51 @@ export function Profile() {
       <OkNote message={note} />
 
       <section className="settings-block">
-        <h2>技能描述</h2>
-        <form className="form" onSubmit={onSaveSkill}>
-          <Field label="我会做的事" hint="例如：住家育儿、日常保洁、老人陪护。最长 2000 字。留空表示先不写。">
-            <textarea value={skill} rows={4} maxLength={2000} onChange={(event) => setSkill(event.target.value)} />
+        <h2>个人资料</h2>
+        <form className="form" onSubmit={onSavePersonal}>
+          <Field label="姓名" hint="履历上的姓名，和顶栏昵称分开。最长 40 字。">
+            <input value={personal.legal_name} maxLength={40} onChange={(event) => setPersonal({ ...personal, legal_name: event.target.value })} />
+          </Field>
+          <Field label="性别">
+            <select value={personal.gender} onChange={(event) => setPersonal({ ...personal, gender: event.target.value })}>
+              <option value="">未填</option>
+              <option value="男">男</option>
+              <option value="女">女</option>
+            </select>
+          </Field>
+          <Field label="年龄" hint="1 到 120。留空表示先不写。">
+            <input
+              inputMode="numeric"
+              value={personal.age}
+              onChange={(event) => setPersonal({ ...personal, age: event.target.value.replace(/[^\d]/g, "") })}
+            />
+          </Field>
+          <Field label="户口所在地" hint="最长 80 字。">
+            <input value={personal.hukou} maxLength={80} onChange={(event) => setPersonal({ ...personal, hukou: event.target.value })} />
+          </Field>
+          <Field label="身份证号" hint="15 位或 18 位。只有你自己的履历页显示完整号码，公开档案会打码。">
+            <input
+              value={personal.id_number}
+              maxLength={18}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setPersonal({ ...personal, id_number: event.target.value })}
+            />
+          </Field>
+          <Field label="联系方式" hint="电话或其它联系方式，公开档案会按你填写的原文显示。最长 80 字。">
+            <input value={personal.contact} maxLength={80} onChange={(event) => setPersonal({ ...personal, contact: event.target.value })} />
+          </Field>
+          <Field label="个人介绍" hint="最长 2000 字。">
+            <textarea rows={4} maxLength={2000} value={personal.introduction} onChange={(event) => setPersonal({ ...personal, introduction: event.target.value })} />
+          </Field>
+          <Field label="特长说明" hint="会做的家政，例如住家育儿、日常保洁、老人陪护。最长 2000 字。">
+            <textarea rows={4} maxLength={2000} value={personal.specialty} onChange={(event) => setPersonal({ ...personal, specialty: event.target.value })} />
+          </Field>
+          <Field label="其它补充" hint="最长 2000 字。">
+            <textarea rows={3} maxLength={2000} value={personal.extra} onChange={(event) => setPersonal({ ...personal, extra: event.target.value })} />
           </Field>
           <Button type="submit" kind="primary" pending={pending} disabled={pending}>
-            保存技能
+            保存个人资料
           </Button>
         </form>
       </section>
@@ -304,7 +396,7 @@ export function Profile() {
       </section>
 
       <section className="settings-block">
-        <h2>工作履历</h2>
+        <h2>工作经历</h2>
         <ResumeList entries={profile?.resume ?? []} />
         <ul className="resume-actions">
           {(profile?.resume ?? []).map((entry) => (
@@ -434,7 +526,15 @@ function friendOptions(list: FriendList): Array<{ id: string; label: string }> {
 
 function resumeError(error: unknown): string {
   const message = formatError(error);
-  if (message.includes("skill description")) return "技能描述最长 2000 字，不能包含控制字符。";
+  if (message.includes("legal name")) return "姓名最长 40 个字，不能包含控制字符。";
+  if (message.includes("gender")) return "性别请选男或女，或留空。";
+  if (message.includes("age must")) return "年龄请填 1 到 120 的整数，或留空。";
+  if (message.includes("hukou")) return "户口所在地最长 80 个字。";
+  if (message.includes("id number")) return "身份证号请填 15 位数字，或 18 位数字（最后一位可以是 X）。";
+  if (message.includes("contact must")) return "联系方式最长 80 个字。";
+  if (message.includes("introduction")) return "个人介绍最长 2000 字，不能包含控制字符。";
+  if (message.includes("specialty")) return "特长说明最长 2000 字，不能包含控制字符。";
+  if (message.includes("extra note")) return "其它补充最长 2000 字，不能包含控制字符。";
   if (message.includes("role must")) return "服务项目需要 1 到 40 个字。";
   if (message.includes("employer name")) return "雇主称呼需要 1 到 80 个字。";
   if (message.includes("description must")) return "工作说明最长 1000 字。";

@@ -16,11 +16,10 @@ import (
 )
 
 const (
-	maxSkillRunes = 2000
-	maxRoleRunes  = 40
-	maxNameRunes  = 80
-	maxDescRunes  = 1000
-	maxEntries    = 30
+	maxRoleRunes = 40
+	maxNameRunes = 80
+	maxDescRunes = 1000
+	maxEntries   = 30
 )
 
 var (
@@ -48,11 +47,12 @@ type EntryView struct {
 	Canonical      string
 }
 
-// ProfileView is the public worker profile.
+// ProfileView is a worker profile. IDNumber is full on the owner's profile
+// and masked on the public profile.
 type ProfileView struct {
 	UserID           string
 	Nickname         string
-	SkillDescription string
+	Personal         model.Personal
 	SigningAlg       string
 	SigningPublicKey string
 	Entries          []EntryView
@@ -89,16 +89,22 @@ func New(st store.Store) *Service {
 	return &Service{store: st, now: time.Now}
 }
 
-// MyProfile ensures the caller has a user row, then returns their profile.
+// MyProfile ensures the caller has a user row, then returns their profile
+// with the full ID number.
 func (s *Service) MyProfile(ctx context.Context, userID string) (ProfileView, error) {
 	if err := s.ensureUser(ctx, userID); err != nil {
 		return ProfileView{}, err
 	}
-	return s.Profile(ctx, userID)
+	return s.loadProfile(ctx, userID, true)
 }
 
-// Profile is the public view of a worker. Missing users are not found.
+// Profile is the public view of a worker. The ID number is masked.
 func (s *Service) Profile(ctx context.Context, userID string) (ProfileView, error) {
+	view, err := s.loadProfile(ctx, userID, false)
+	return view, err
+}
+
+func (s *Service) loadProfile(ctx context.Context, userID string, fullID bool) (ProfileView, error) {
 	if !id.ValidUserID(userID) {
 		return ProfileView{}, biz.NotFound("user not found")
 	}
@@ -124,29 +130,33 @@ func (s *Service) Profile(ctx context.Context, userID string) (ProfileView, erro
 	for _, entry := range entries {
 		views = append(views, s.entryView(ctx, entry))
 	}
+	personal := extra.Personal
+	if !fullID {
+		personal.IDNumber = MaskIDNumber(personal.IDNumber)
+	}
 	return ProfileView{
 		UserID:           user.ID,
 		Nickname:         user.Nickname,
-		SkillDescription: extra.SkillDescription,
+		Personal:         personal,
 		SigningAlg:       extra.SigningAlg,
 		SigningPublicKey: extra.SigningPublicKey,
 		Entries:          views,
 	}, nil
 }
 
-// SetSkill replaces the caller's skill description. Empty clears it.
-func (s *Service) SetSkill(ctx context.Context, userID, raw string) (ProfileView, error) {
-	skill, err := normalizeText(raw, maxSkillRunes, true)
+// SetPersonal replaces the resume header. It does not touch work entries or signatures.
+func (s *Service) SetPersonal(ctx context.Context, userID string, in model.Personal) (ProfileView, error) {
+	personal, err := normalizePersonal(in)
 	if err != nil {
-		return ProfileView{}, biz.Invalid("skill description must be at most 2000 characters")
+		return ProfileView{}, err
 	}
 	if err := s.ensureUser(ctx, userID); err != nil {
 		return ProfileView{}, err
 	}
-	if err := s.store.Users().SetSkillDescription(ctx, userID, skill); err != nil {
+	if err := s.store.Users().SetPersonal(ctx, userID, personal); err != nil {
 		return ProfileView{}, err
 	}
-	return s.Profile(ctx, userID)
+	return s.MyProfile(ctx, userID)
 }
 
 // RegisterSigningKey binds an Ed25519 public key to the caller.

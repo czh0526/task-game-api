@@ -13,8 +13,16 @@ import (
 func (r *userRepo) GetProfileExtras(ctx context.Context, id string) (model.ProfileExtras, error) {
 	var out model.ProfileExtras
 	err := r.q.QueryRowContext(ctx, `
-		SELECT COALESCE(skill_description, ''), COALESCE(signing_alg, ''), COALESCE(signing_public_key, '')
-		FROM users WHERE id = ?`, id).Scan(&out.SkillDescription, &out.SigningAlg, &out.SigningPublicKey)
+		SELECT COALESCE(legal_name, ''), COALESCE(gender, ''), COALESCE(age, 0),
+			COALESCE(hukou, ''), COALESCE(id_number, ''), COALESCE(contact, ''),
+			COALESCE(introduction, ''),
+			CASE WHEN COALESCE(specialty, '') != '' THEN specialty ELSE COALESCE(skill_description, '') END,
+			COALESCE(extra_note, ''),
+			COALESCE(signing_alg, ''), COALESCE(signing_public_key, '')
+		FROM users WHERE id = ?`, id).Scan(
+		&out.LegalName, &out.Gender, &out.Age, &out.Hukou, &out.IDNumber, &out.Contact,
+		&out.Introduction, &out.Specialty, &out.Extra, &out.SigningAlg, &out.SigningPublicKey,
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.ProfileExtras{}, store.ErrNotFound
 	}
@@ -25,8 +33,14 @@ func (r *userRepo) GetProfileExtras(ctx context.Context, id string) (model.Profi
 	return out, nil
 }
 
-func (r *userRepo) SetSkillDescription(ctx context.Context, id, skill string) error {
-	return execTouch(ctx, r.q, `UPDATE users SET skill_description = ? WHERE id = ?`, skill, id)
+func (r *userRepo) SetPersonal(ctx context.Context, id string, personal model.Personal) error {
+	return execTouch(ctx, r.q, `
+		UPDATE users SET
+			legal_name = ?, gender = ?, age = ?, hukou = ?, id_number = ?, contact = ?,
+			introduction = ?, specialty = ?, skill_description = ?, extra_note = ?
+		WHERE id = ?`,
+		personal.LegalName, personal.Gender, personal.Age, personal.Hukou, personal.IDNumber, personal.Contact,
+		personal.Introduction, personal.Specialty, personal.Specialty, personal.Extra, id)
 }
 
 func (r *userRepo) SetSigningKey(ctx context.Context, id, alg, publicKey string) error {

@@ -272,6 +272,15 @@ func ensureResume(ctx context.Context, conn *sql.Conn) error {
 			def  string
 		}{
 			{name: "skill_description", def: "VARCHAR(8192) NOT NULL DEFAULT ''"},
+			{name: "legal_name", def: "VARCHAR(128) NOT NULL DEFAULT ''"},
+			{name: "gender", def: "VARCHAR(16) NOT NULL DEFAULT ''"},
+			{name: "age", def: "BIGINT NOT NULL DEFAULT 0"},
+			{name: "hukou", def: "VARCHAR(255) NOT NULL DEFAULT ''"},
+			{name: "id_number", def: "VARCHAR(32) NOT NULL DEFAULT ''"},
+			{name: "contact", def: "VARCHAR(255) NOT NULL DEFAULT ''"},
+			{name: "introduction", def: "VARCHAR(4000) NOT NULL DEFAULT ''"},
+			{name: "specialty", def: "VARCHAR(4000) NOT NULL DEFAULT ''"},
+			{name: "extra_note", def: "VARCHAR(4000) NOT NULL DEFAULT ''"},
 			{name: "signing_alg", def: "VARCHAR(32) NOT NULL DEFAULT ''"},
 			{name: "signing_public_key", def: "VARCHAR(128) NOT NULL DEFAULT ''"},
 		}

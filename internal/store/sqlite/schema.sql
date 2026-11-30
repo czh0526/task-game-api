@@ -22,8 +22,17 @@ CREATE TABLE IF NOT EXISTS users (
     -- When set, the JPEG lives in the BlobStore and avatar is empty. Reads
     -- prefer the ref and fall back to the inline blob for legacy rows.
     avatar_ref TEXT NOT NULL DEFAULT '',
-    -- Housekeeping skill text shown to employers. Empty means unset.
+    -- Older name for 特长说明. New writes also fill specialty.
     skill_description TEXT NOT NULL DEFAULT '',
+    legal_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL DEFAULT '',
+    age INTEGER NOT NULL DEFAULT 0,
+    hukou TEXT NOT NULL DEFAULT '',
+    id_number TEXT NOT NULL DEFAULT '',
+    contact TEXT NOT NULL DEFAULT '',
+    introduction TEXT NOT NULL DEFAULT '',
+    specialty TEXT NOT NULL DEFAULT '',
+    extra_note TEXT NOT NULL DEFAULT '',
     -- Account-bound Ed25519 public key. The private key never leaves the client.
     signing_alg TEXT NOT NULL DEFAULT '',
     signing_public_key TEXT NOT NULL DEFAULT ''

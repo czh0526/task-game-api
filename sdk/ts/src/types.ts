@@ -676,13 +676,30 @@ export interface ResumeEntry {
 export interface WorkerProfile {
   user_id: string;
   nickname: string;
-  skill_description: string;
+  legal_name: string;
+  gender: string;
+  age: number;
+  hukou: string;
+  /** Full on GET /me/profile. Masked on the public profile. */
+  id_number: string;
+  contact: string;
+  introduction: string;
+  specialty: string;
+  extra: string;
   signing_key: SigningKey;
   resume: ResumeEntry[];
 }
 
-export interface SkillUpdate {
-  skill_description: string;
+export interface PersonalUpdate {
+  legal_name?: string;
+  gender?: string;
+  age?: number;
+  hukou?: string;
+  id_number?: string;
+  contact?: string;
+  introduction?: string;
+  specialty?: string;
+  extra?: string;
 }
 
 export interface SigningKeyUpload {

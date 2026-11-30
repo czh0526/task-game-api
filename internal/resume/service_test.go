@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"taskgame/internal/model"
 	"taskgame/internal/store/sqlite"
 )
 
@@ -312,5 +313,72 @@ func TestNewAccountKeyLeavesOldSignatureValid(t *testing.T) {
 	}
 	if profile.SigningPublicKey == pubB64 {
 		t.Fatal("account public key should be the newly registered key")
+	}
+}
+
+func TestPersonalFieldsDoNotClearWorkSignature(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open("file:"+filepath.Join(t.TempDir(), "resume.db")+"?mode=rwc", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	svc := New(st)
+	const worker = "usr_worker"
+	const employer = "usr_boss"
+	if _, err := st.Users().Ensure(ctx, employer, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RegisterSigningKey(ctx, employer, AlgEd25519, base64.StdEncoding.EncodeToString(pub)); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := svc.CreateEntry(ctx, worker, EntryInput{
+		Role: "保洁", EmployerName: "李家", EmployerUserID: employer, Start: "2024-02", Description: "上门",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := svc.RequestVerification(ctx, worker, entry.ID, employer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(req.Payload)))
+	if _, err := svc.Sign(ctx, employer, req.ID, sig); err != nil {
+		t.Fatal(err)
+	}
+	const idNumber = "110101199001011234"
+	mine, err := svc.SetPersonal(ctx, worker, model.Personal{
+		LegalName:    "王小宁",
+		Gender:       "女",
+		Age:          28,
+		Hukou:        "北京市东城区",
+		IDNumber:     idNumber,
+		Contact:      "13800000000",
+		Introduction: "做过住家保洁",
+		Specialty:    "日常保洁、收纳",
+		Extra:        "可周末上门",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mine.Personal.IDNumber != idNumber || mine.Personal.Specialty != "日常保洁、收纳" {
+		t.Fatalf("owner profile %+v", mine.Personal)
+	}
+	if len(mine.Entries) != 1 || !mine.Entries[0].Valid || mine.Entries[0].Signature != sig {
+		t.Fatal("saving personal fields cleared the work signature")
+	}
+	public, err := svc.Profile(ctx, worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if public.Personal.IDNumber != "110101********1234" {
+		t.Fatalf("public id %q", public.Personal.IDNumber)
+	}
+	if public.Personal.Contact != "13800000000" || public.Personal.LegalName != "王小宁" {
+		t.Fatalf("public personal %+v", public.Personal)
 	}
 }

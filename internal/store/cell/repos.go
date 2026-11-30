@@ -123,8 +123,8 @@ func (r *routingUserRepo) GetProfileExtras(ctx context.Context, id string) (mode
 	return r.s.cells[r.s.byKey(ctx, id, KindUser)].Users().GetProfileExtras(ctx, id)
 }
 
-func (r *routingUserRepo) SetSkillDescription(ctx context.Context, id, skill string) error {
-	return r.s.cells[r.s.byKey(ctx, id, KindUser)].Users().SetSkillDescription(ctx, id, skill)
+func (r *routingUserRepo) SetPersonal(ctx context.Context, id string, personal model.Personal) error {
+	return r.s.cells[r.s.byKey(ctx, id, KindUser)].Users().SetPersonal(ctx, id, personal)
 }
 
 func (r *routingUserRepo) SetSigningKey(ctx context.Context, id, alg, publicKey string) error {

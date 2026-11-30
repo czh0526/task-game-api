@@ -592,15 +592,31 @@ type ResumeEntry struct {
 }
 
 type WorkerProfile struct {
-	UserId           string        `json:"user_id"`
-	Nickname         string        `json:"nickname"`
-	SkillDescription string        `json:"skill_description"`
-	SigningKey       SigningKey    `json:"signing_key"`
-	Resume           []ResumeEntry `json:"resume"`
+	UserId       string        `json:"user_id"`
+	Nickname     string        `json:"nickname"`
+	LegalName    string        `json:"legal_name"`
+	Gender       string        `json:"gender"`
+	Age          int64         `json:"age"`
+	Hukou        string        `json:"hukou"`
+	IDNumber     string        `json:"id_number"`
+	Contact      string        `json:"contact"`
+	Introduction string        `json:"introduction"`
+	Specialty    string        `json:"specialty"`
+	Extra        string        `json:"extra"`
+	SigningKey   SigningKey    `json:"signing_key"`
+	Resume       []ResumeEntry `json:"resume"`
 }
 
 type PatchMyProfileReq struct {
-	SkillDescription string `json:"skill_description"`
+	LegalName    string `json:"legal_name,optional"`
+	Gender       string `json:"gender,optional"`
+	Age          int64  `json:"age,optional"`
+	Hukou        string `json:"hukou,optional"`
+	IDNumber     string `json:"id_number,optional"`
+	Contact      string `json:"contact,optional"`
+	Introduction string `json:"introduction,optional"`
+	Specialty    string `json:"specialty,optional"`
+	Extra        string `json:"extra,optional"`
 }
 
 type PutSigningKeyReq struct {

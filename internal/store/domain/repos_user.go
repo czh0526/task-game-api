@@ -122,12 +122,12 @@ func (r *userRepo) GetProfileExtras(ctx context.Context, id string) (model.Profi
 	return repos.Users().GetProfileExtras(ctx, id)
 }
 
-func (r *userRepo) SetSkillDescription(ctx context.Context, id, skill string) error {
+func (r *userRepo) SetPersonal(ctx context.Context, id string, personal model.Personal) error {
 	repos, err := r.s.userRepos(ctx, id, false)
 	if err != nil {
 		return err
 	}
-	return repos.Users().SetSkillDescription(ctx, id, skill)
+	return repos.Users().SetPersonal(ctx, id, personal)
 }
 
 func (r *userRepo) SetSigningKey(ctx context.Context, id, alg, publicKey string) error {

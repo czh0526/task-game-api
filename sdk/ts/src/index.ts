@@ -126,7 +126,7 @@ export type {
   SetFriendGroupBody,
   SigningKey,
   SigningKeyUpload,
-  SkillUpdate,
+  PersonalUpdate,
   ResumeEntry,
   ResumeEntryInput,
   ResumeRequestStatus,

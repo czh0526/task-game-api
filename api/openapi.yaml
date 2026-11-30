@@ -1349,12 +1349,14 @@ paths:
   /me/profile:
     get:
       tags: [Users]
-      summary: Caller's skill description and work resume
+      summary: Caller's resume header and work history
       operationId: getMyProfile
       description: |
         Requires Bearer or X-Api-Key. Creates a user row for development API-key
-        callers who do not have one yet. skill_description may be empty.
-        Resume entries the caller has not had signed are status `unsigned`.
+        callers who do not have one yet. Personal fields may be empty.
+        `id_number` is the full value for the owner. Resume entries the caller
+        has not had signed are status `unsigned`. Personal fields are not part
+        of a work-entry signature.
       responses:
         '200':
           description: Caller profile
@@ -1368,16 +1370,18 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
     patch:
       tags: [Users]
-      summary: Replace the caller's skill description
+      summary: Replace the caller's resume header
       operationId: updateMyProfile
       description: |
-        Sets skill_description. Empty clears it. At most 2000 characters.
-        Does not change the nickname, email, or signing key. No Idempotency-Key.
+        Replaces 姓名, 性别, 年龄, 户口所在地, 身份证号, 联系方式, 个人介绍,
+        特长说明, and 其它补充. Empty clears a text field. Age 0 means unset.
+        Does not change nickname, email, signing key, or work-entry signatures.
+        No Idempotency-Key.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/SkillUpdate' }
+            schema: { $ref: '#/components/schemas/PersonalUpdate' }
       responses:
         '200':
           description: Updated profile
@@ -1385,7 +1389,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/WorkerProfile' }
         '400':
-          description: Skill description is too long or contains control characters
+          description: A personal field is invalid
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1604,13 +1608,15 @@ paths:
   /users/{userId}/profile:
     get:
       tags: [Users]
-      summary: Public skill description and work resume
+      summary: Public resume header and work history
       operationId: getUserProfile
       security: []
       description: |
-        Public. Anyone can read a worker's skill description and resume,
+        Public. Anyone can read a worker's resume header and work history,
         including signature material needed to verify an entry offline.
-        Email is not included.
+        Email is not included. `id_number` is masked: an 18-character value
+        keeps the first 6 and last 4 characters. The full number is only on
+        GET /me/profile. Contact is returned as stored.
       parameters:
         - name: userId
           in: path
@@ -1779,14 +1785,22 @@ components:
         is_arbiter:
           type: boolean
           description: True when the caller is listed in Escrow.ArbiterUserIds.
-    SkillUpdate:
+    PersonalUpdate:
       type: object
-      required: [skill_description]
       properties:
-        skill_description:
+        legal_name: { type: string, maxLength: 40, description: Resume legal name. Not the nickname. }
+        gender:
           type: string
-          maxLength: 2000
-          description: Housekeeping skill text. Empty clears it.
+          description: Empty, 男, or 女.
+        age: { type: integer, minimum: 0, maximum: 120, description: 0 means unset. }
+        hukou: { type: string, maxLength: 80 }
+        id_number:
+          type: string
+          description: Empty, 15 digits, or 18 digits ending in a digit or X.
+        contact: { type: string, maxLength: 80 }
+        introduction: { type: string, maxLength: 2000 }
+        specialty: { type: string, maxLength: 2000, description: 特长说明. Replaces the earlier skill description. }
+        extra: { type: string, maxLength: 2000 }
     SigningKeyUpload:
       type: object
       required: [alg, public_key]
@@ -1898,11 +1912,21 @@ components:
           items: { $ref: '#/components/schemas/ResumeVerificationRequest' }
     WorkerProfile:
       type: object
-      required: [user_id, nickname, skill_description, signing_key, resume]
+      required: [user_id, nickname, legal_name, gender, age, hukou, id_number, contact, introduction, specialty, extra, signing_key, resume]
       properties:
         user_id: { type: string }
-        nickname: { type: string }
-        skill_description: { type: string }
+        nickname: { type: string, description: Display nickname. Independent of legal_name. }
+        legal_name: { type: string }
+        gender: { type: string }
+        age: { type: integer }
+        hukou: { type: string }
+        id_number:
+          type: string
+          description: Full on GET /me/profile. Masked on the public profile.
+        contact: { type: string }
+        introduction: { type: string }
+        specialty: { type: string }
+        extra: { type: string }
         signing_key: { $ref: '#/components/schemas/SigningKey' }
         resume:
           type: array
