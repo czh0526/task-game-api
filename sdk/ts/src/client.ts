@@ -45,6 +45,10 @@ import type {
   FriendRequestList,
   RemovedFriend,
   WorkerProfile,
+  ResumePhoto,
+  ResumePhotoList,
+  CreateResumePhotoBody,
+  ReorderResumePhotosBody,
   PersonalUpdate,
   SigningKey,
   SigningKeyUpload,
@@ -602,6 +606,36 @@ export class TaskGameClient {
       false,
       "forbidden",
     );
+  }
+
+  /** `POST /v1/me/resume-photos` → 201. Adds one gallery JPEG. */
+  createResumePhoto(body: CreateResumePhotoBody, options?: CallOptions): Promise<ResumePhoto> {
+    return this.send("POST", `${this.apiBase}/me/resume-photos`, options, body, true, "forbidden");
+  }
+
+  /** `DELETE /v1/me/resume-photos/{photoId}`. */
+  deleteResumePhoto(photoId: string, options?: CallOptions): Promise<DeletedResumeEntry> {
+    return this.send(
+      "DELETE",
+      `${this.apiBase}/me/resume-photos/${segment(photoId, "photoId")}`,
+      options,
+      undefined,
+      false,
+      "forbidden",
+    );
+  }
+
+  /** `PUT /v1/me/resume-photos/order`. */
+  reorderResumePhotos(body: ReorderResumePhotosBody, options?: CallOptions): Promise<ResumePhotoList> {
+    return this.send("PUT", `${this.apiBase}/me/resume-photos/order`, options, body, true, "forbidden");
+  }
+
+  /**
+   * Public URL of `GET /v1/users/{userId}/resume-photos/{photoId}` (JPEG bytes).
+   * Put the result in an `<img src>`.
+   */
+  getResumePhoto(userId: string, photoId: string): string {
+    return `${this.apiBase}/users/${segment(userId, "userId")}/resume-photos/${segment(photoId, "photoId")}`;
   }
 
   /** `GET /v1/users/{userId}/profile`. Public skill description and resume. */

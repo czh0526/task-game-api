@@ -359,8 +359,30 @@ type (
 		Introduction string        `json:"introduction"`
 		Specialty    string        `json:"specialty"`
 		Extra        string        `json:"extra"`
-		SigningKey   SigningKey    `json:"signing_key"`
-		Resume       []ResumeEntry `json:"resume"`
+		SigningKey   SigningKey     `json:"signing_key"`
+		Resume       []ResumeEntry  `json:"resume"`
+		Photos       []ResumePhoto  `json:"photos"`
+	}
+	ResumePhoto {
+		Id        string `json:"id"`
+		SortOrder int64  `json:"sort_order"`
+		Url       string `json:"url"`
+	}
+	ResumePhotoList {
+		Items []ResumePhoto `json:"items"`
+	}
+	CreateResumePhotoReq {
+		Image string `json:"image"`
+	}
+	DeleteResumePhotoReq {
+		PhotoId string `path:"photoId" json:"-"`
+	}
+	ReorderResumePhotosReq {
+		PhotoIds []string `json:"photo_ids"`
+	}
+	GetResumePhotoReq {
+		UserId  string `path:"userId" json:"-"`
+		PhotoId string `path:"photoId" json:"-"`
 	}
 	PatchMyProfileReq {
 		LegalName    string `json:"legal_name,optional"`
@@ -723,6 +745,18 @@ service taskgame {
 
 	@handler verifyResumeEntry
 	get /users/:userId/resume/:entryId/verification (VerifyResumeEntryReq) returns (ResumeEntry)
+
+	@handler createResumePhoto
+	post /me/resume-photos (CreateResumePhotoReq) returns (ResumePhoto)
+
+	@handler reorderResumePhotos
+	put /me/resume-photos/order (ReorderResumePhotosReq) returns (ResumePhotoList)
+
+	@handler deleteResumePhoto
+	delete /me/resume-photos/:photoId (DeleteResumePhotoReq) returns (DeletedResumeEntry)
+
+	@handler getResumePhoto
+	get /users/:userId/resume-photos/:photoId (GetResumePhotoReq) returns (ResumePhoto)
 }
 
 @server (

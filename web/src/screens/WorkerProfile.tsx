@@ -4,7 +4,7 @@ import { useApp } from "../context";
 import { formatError, isAbort } from "../format";
 import { personLabel } from "../person";
 import { href } from "../route";
-import { PersonalFacts, ResumeList } from "../resumeView";
+import { PersonalFacts, PhotoGallery, ResumeList } from "../resumeView";
 import { ErrorNote, Screen } from "../ui";
 
 /** Public worker page: skill description and resume, including signature status. */
@@ -50,6 +50,10 @@ export function WorkerProfileScreen({ userId }: { userId: string }) {
       <ErrorNote message={error} />
       {profile ? (
         <>
+          <section className="settings-block">
+            <h2>履历照片</h2>
+            <PhotoGallery userId={userId} photos={profile.photos ?? []} />
+          </section>
           <section className="settings-block">
             <h2>个人资料</h2>
             <PersonalFacts profile={profile} empty="这位服务者还没有填写个人资料。" />

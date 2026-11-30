@@ -238,6 +238,46 @@ func (r *userRepo) DeleteResumeRequests(ctx context.Context, workerID, entryID s
 	return repos.Users().DeleteResumeRequests(ctx, workerID, entryID)
 }
 
+func (r *userRepo) InsertResumePhoto(ctx context.Context, row model.ResumePhoto) error {
+	repos, err := r.s.userRepos(ctx, row.UserID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().InsertResumePhoto(ctx, row)
+}
+
+func (r *userRepo) DeleteResumePhoto(ctx context.Context, userID, photoID string) error {
+	repos, err := r.s.userRepos(ctx, userID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().DeleteResumePhoto(ctx, userID, photoID)
+}
+
+func (r *userRepo) ListResumePhotos(ctx context.Context, userID string) ([]model.ResumePhoto, error) {
+	repos, err := r.s.userRepos(ctx, userID, false)
+	if err != nil {
+		return nil, err
+	}
+	return repos.Users().ListResumePhotos(ctx, userID)
+}
+
+func (r *userRepo) GetResumePhoto(ctx context.Context, userID, photoID string) (model.ResumePhoto, error) {
+	repos, err := r.s.userRepos(ctx, userID, false)
+	if err != nil {
+		return model.ResumePhoto{}, err
+	}
+	return repos.Users().GetResumePhoto(ctx, userID, photoID)
+}
+
+func (r *userRepo) SetResumePhotoOrder(ctx context.Context, userID, photoID string, sortOrder int64) error {
+	repos, err := r.s.userRepos(ctx, userID, false)
+	if err != nil {
+		return err
+	}
+	return repos.Users().SetResumePhotoOrder(ctx, userID, photoID, sortOrder)
+}
+
 // --------------------------------------------------------------- friends ----
 
 type friendRepo struct{ s *Store }

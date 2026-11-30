@@ -202,6 +202,86 @@ func (r *userRepo) DeleteResumeRequests(ctx context.Context, workerID, entryID s
 	return err
 }
 
+func (r *userRepo) InsertResumePhoto(ctx context.Context, row model.ResumePhoto) error {
+	_, err := r.q.ExecContext(ctx, `
+		INSERT INTO resume_photos (id, user_id, sort_order, image, created_at)
+		VALUES (?, ?, ?, ?, ?)`,
+		row.ID, row.UserID, row.SortOrder, row.Data, model.FormatTime(row.CreatedAt))
+	return err
+}
+
+func (r *userRepo) DeleteResumePhoto(ctx context.Context, userID, photoID string) error {
+	return execTouch(ctx, r.q, `DELETE FROM resume_photos WHERE user_id = ? AND id = ?`, userID, photoID)
+}
+
+func (r *userRepo) ListResumePhotos(ctx context.Context, userID string) ([]model.ResumePhoto, error) {
+	rows, err := r.q.QueryContext(ctx, `
+		SELECT id, user_id, sort_order, created_at
+		FROM resume_photos WHERE user_id = ?
+		ORDER BY sort_order ASC, id ASC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.ResumePhoto
+	for rows.Next() {
+		photo, err := scanResumePhoto(rows, false)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, photo)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []model.ResumePhoto{}
+	}
+	return out, nil
+}
+
+func (r *userRepo) GetResumePhoto(ctx context.Context, userID, photoID string) (model.ResumePhoto, error) {
+	row := r.q.QueryRowContext(ctx, `
+		SELECT id, user_id, sort_order, created_at, image
+		FROM resume_photos WHERE user_id = ? AND id = ?`, userID, photoID)
+	photo, err := scanResumePhoto(row, true)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.ResumePhoto{}, store.ErrNotFound
+	}
+	if err != nil {
+		return model.ResumePhoto{}, err
+	}
+	if len(photo.Data) == 0 {
+		return model.ResumePhoto{}, store.ErrNotFound
+	}
+	return photo, nil
+}
+
+func (r *userRepo) SetResumePhotoOrder(ctx context.Context, userID, photoID string, sortOrder int64) error {
+	return execTouch(ctx, r.q, `
+		UPDATE resume_photos SET sort_order = ? WHERE user_id = ? AND id = ?`,
+		sortOrder, userID, photoID)
+}
+
+func scanResumePhoto(row rowScanner, withImage bool) (model.ResumePhoto, error) {
+	var photo model.ResumePhoto
+	var created string
+	var err error
+	if withImage {
+		err = row.Scan(&photo.ID, &photo.UserID, &photo.SortOrder, &created, &photo.Data)
+	} else {
+		err = row.Scan(&photo.ID, &photo.UserID, &photo.SortOrder, &created)
+	}
+	if err != nil {
+		return model.ResumePhoto{}, err
+	}
+	photo.CreatedAt, err = model.ParseTime(created)
+	if err != nil {
+		return model.ResumePhoto{}, err
+	}
+	return photo, nil
+}
+
 func scanResumeEntry(row rowScanner) (model.ResumeEntry, error) {
 	var e model.ResumeEntry
 	var created, updated string

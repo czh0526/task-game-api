@@ -262,6 +262,26 @@ func (r *overlayUserRepo) DeleteResumeRequests(ctx context.Context, workerID, en
 	return r.repoFor(ctx, workerID).DeleteResumeRequests(ctx, workerID, entryID)
 }
 
+func (r *overlayUserRepo) InsertResumePhoto(ctx context.Context, row model.ResumePhoto) error {
+	return r.repoFor(ctx, row.UserID).InsertResumePhoto(ctx, row)
+}
+
+func (r *overlayUserRepo) DeleteResumePhoto(ctx context.Context, userID, photoID string) error {
+	return r.repoFor(ctx, userID).DeleteResumePhoto(ctx, userID, photoID)
+}
+
+func (r *overlayUserRepo) ListResumePhotos(ctx context.Context, userID string) ([]model.ResumePhoto, error) {
+	return r.repoFor(ctx, userID).ListResumePhotos(ctx, userID)
+}
+
+func (r *overlayUserRepo) GetResumePhoto(ctx context.Context, userID, photoID string) (model.ResumePhoto, error) {
+	return r.repoFor(ctx, userID).GetResumePhoto(ctx, userID, photoID)
+}
+
+func (r *overlayUserRepo) SetResumePhotoOrder(ctx context.Context, userID, photoID string, sortOrder int64) error {
+	return r.repoFor(ctx, userID).SetResumePhotoOrder(ctx, userID, photoID, sortOrder)
+}
+
 // overlayWebhookRepo finds subscriptions in every cell but writes the new
 // webhook (and its deliveries) in the current transaction's cell.
 type overlayWebhookRepo struct {

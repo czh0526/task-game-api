@@ -8,7 +8,7 @@ import { LoginGate } from "./LoginGate";
 import { openDirectChat, reportChatError } from "./openChat";
 import { personLabel } from "./person";
 import { href } from "./route";
-import { PersonalFacts, ResumeList } from "./resumeView";
+import { PersonalFacts, PhotoGallery, ResumeList } from "./resumeView";
 import { Button, ErrorNote } from "./ui";
 
 const OPEN_EVENT = "taskgame-user-card";
@@ -204,6 +204,8 @@ export function UserCardHost() {
           ) : null}
 
           <section className="usercard-resume">
+            <h3>履历照片</h3>
+            <PhotoGallery userId={userId} photos={worker?.photos ?? []} />
             <h3>个人资料</h3>
             {worker ? <PersonalFacts profile={worker} empty="还没有填写个人资料。" /> : <p className="hint">还没有填写个人资料。</p>}
             <h3>工作经历</h3>

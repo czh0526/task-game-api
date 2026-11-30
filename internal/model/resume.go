@@ -48,6 +48,16 @@ type ResumeEntry struct {
 	UpdatedAt       time.Time
 }
 
+// ResumePhoto is one gallery image owned by the worker. Data is filled only
+// by the byte read; list calls leave it empty.
+type ResumePhoto struct {
+	ID        string
+	UserID    string
+	SortOrder int64
+	CreatedAt time.Time
+	Data      []byte
+}
+
 // ResumeSignRequest asks a platform user (the former employer) to sign one entry.
 type ResumeSignRequest struct {
 	ID             string

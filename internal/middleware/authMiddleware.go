@@ -128,6 +128,9 @@ func isPublicRead(r *http.Request) bool {
 		if len(parts) == 2 && parts[0] != "" && (parts[1] == "scores" || parts[1] == "avatar" || parts[1] == "profile") {
 			return true
 		}
+		if len(parts) == 3 && parts[0] != "" && parts[1] == "resume-photos" && parts[2] != "" {
+			return true
+		}
 		return len(parts) == 4 && parts[0] != "" && parts[1] == "resume" && parts[2] != "" && parts[3] == "verification"
 	}
 	return false

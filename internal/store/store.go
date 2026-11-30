@@ -95,6 +95,12 @@ type UserRepo interface {
 	ListResumeRequestsByEmployer(ctx context.Context, userID string) ([]model.ResumeSignRequest, error)
 	CancelPendingResumeRequests(ctx context.Context, workerID, entryID string, now time.Time) error
 	DeleteResumeRequests(ctx context.Context, workerID, entryID string) error
+
+	InsertResumePhoto(ctx context.Context, row model.ResumePhoto) error
+	DeleteResumePhoto(ctx context.Context, userID, photoID string) error
+	ListResumePhotos(ctx context.Context, userID string) ([]model.ResumePhoto, error)
+	GetResumePhoto(ctx context.Context, userID, photoID string) (model.ResumePhoto, error)
+	SetResumePhotoOrder(ctx context.Context, userID, photoID string, sortOrder int64) error
 }
 
 type TaskRepo interface {

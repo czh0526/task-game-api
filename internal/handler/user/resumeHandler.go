@@ -2,6 +2,7 @@ package user
 
 import (
 	"net/http"
+	"strconv"
 
 	"taskgame/internal/biz"
 	logic "taskgame/internal/logic/user"
@@ -167,6 +168,69 @@ func VerifyResumeEntryHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 		l := logic.NewResumeLogic(r.Context(), svcCtx)
 		resp, err := l.Verify(&req)
 		writeResume(r, w, resp, err)
+	}
+}
+
+func CreateResumePhotoHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req types.CreateResumePhotoReq
+		if err := httpx.Parse(r, &req); err != nil {
+			httpx.ErrorCtx(r.Context(), w, biz.Invalid(err.Error()))
+			return
+		}
+		l := logic.NewResumeLogic(r.Context(), svcCtx)
+		resp, err := l.CreatePhoto(&req)
+		if err != nil {
+			httpx.ErrorCtx(r.Context(), w, err)
+			return
+		}
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusCreated, resp)
+	}
+}
+
+func DeleteResumePhotoHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req types.DeleteResumePhotoReq
+		if err := httpx.Parse(r, &req); err != nil {
+			httpx.ErrorCtx(r.Context(), w, biz.Invalid(err.Error()))
+			return
+		}
+		l := logic.NewResumeLogic(r.Context(), svcCtx)
+		resp, err := l.DeletePhoto(&req)
+		writeResume(r, w, resp, err)
+	}
+}
+
+func ReorderResumePhotosHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req types.ReorderResumePhotosReq
+		if err := httpx.Parse(r, &req); err != nil {
+			httpx.ErrorCtx(r.Context(), w, biz.Invalid(err.Error()))
+			return
+		}
+		l := logic.NewResumeLogic(r.Context(), svcCtx)
+		resp, err := l.ReorderPhotos(&req)
+		writeResume(r, w, resp, err)
+	}
+}
+
+func GetResumePhotoHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req types.GetResumePhotoReq
+		if err := httpx.Parse(r, &req); err != nil {
+			httpx.ErrorCtx(r.Context(), w, biz.Invalid(err.Error()))
+			return
+		}
+		l := logic.NewResumeLogic(r.Context(), svcCtx)
+		img, err := l.PhotoJPEG(&req)
+		if err != nil {
+			httpx.ErrorCtx(r.Context(), w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Length", strconv.Itoa(len(img)))
+		_, _ = w.Write(img)
 	}
 }
 

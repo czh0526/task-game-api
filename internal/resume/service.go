@@ -47,6 +47,14 @@ type EntryView struct {
 	Canonical      string
 }
 
+// PhotoView is one gallery image without its bytes.
+type PhotoView struct {
+	ID        string
+	UserID    string
+	SortOrder int64
+	URL       string
+}
+
 // ProfileView is a worker profile. IDNumber is full on the owner's profile
 // and masked on the public profile.
 type ProfileView struct {
@@ -56,6 +64,7 @@ type ProfileView struct {
 	SigningAlg       string
 	SigningPublicKey string
 	Entries          []EntryView
+	Photos           []PhotoView
 }
 
 // SigningKeyView is the public key bound to an account.
@@ -134,6 +143,10 @@ func (s *Service) loadProfile(ctx context.Context, userID string, fullID bool) (
 	if !fullID {
 		personal.IDNumber = MaskIDNumber(personal.IDNumber)
 	}
+	photos, err := s.photoViews(ctx, user.ID)
+	if err != nil {
+		return ProfileView{}, err
+	}
 	return ProfileView{
 		UserID:           user.ID,
 		Nickname:         user.Nickname,
@@ -141,6 +154,7 @@ func (s *Service) loadProfile(ctx context.Context, userID string, fullID bool) (
 		SigningAlg:       extra.SigningAlg,
 		SigningPublicKey: extra.SigningPublicKey,
 		Entries:          views,
+		Photos:           photos,
 	}, nil
 }
 

@@ -289,6 +289,26 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/users/:userId/resume/:entryId/verification",
 					Handler: user.VerifyResumeEntryHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/me/resume-photos",
+					Handler: user.CreateResumePhotoHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/me/resume-photos/order",
+					Handler: user.ReorderResumePhotosHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/me/resume-photos/:photoId",
+					Handler: user.DeleteResumePhotoHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/users/:userId/resume-photos/:photoId",
+					Handler: user.GetResumePhotoHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithPrefix("/v1"),

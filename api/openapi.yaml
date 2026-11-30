@@ -1665,6 +1665,102 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /me/resume-photos:
+    post:
+      tags: [Users]
+      summary: Add one resume gallery photo
+      operationId: createResumePhoto
+      description: |
+        Accepts a JPEG, PNG, or GIF as base64 or a data URL, at most 1 MiB
+        (1048576 bytes). The server stores a JPEG whose longest edge is at
+        most 1600 pixels. At most 5 photos. An empty gallery is allowed.
+        Does not change work-entry signatures. Returns 201.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string }
+      responses:
+        '201':
+          description: Stored photo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumePhoto' }
+        '400':
+          description: Image is invalid, larger than 1 MiB, or the gallery already has 5 photos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /me/resume-photos/order:
+    put:
+      tags: [Users]
+      summary: Reorder resume gallery photos
+      operationId: reorderResumePhotos
+      description: photo_ids must list every current photo id once, in the new order.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [photo_ids]
+              properties:
+                photo_ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Photos in the new order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumePhotoList' }
+  /me/resume-photos/{photoId}:
+    delete:
+      tags: [Users]
+      summary: Remove one resume gallery photo
+      operationId: deleteResumePhoto
+      parameters:
+        - name: photoId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedResumeEntry' }
+  /users/{userId}/resume-photos/{photoId}:
+    get:
+      tags: [Users]
+      summary: Read one resume gallery photo
+      operationId: getResumePhoto
+      security: []
+      description: Public JPEG bytes of one gallery photo.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: photoId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: JPEG
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+        '404':
+          description: Photo not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 components:
   securitySchemes:
     bearerAuth:
@@ -1910,9 +2006,23 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/ResumeVerificationRequest' }
+    ResumePhoto:
+      type: object
+      required: [id, sort_order, url]
+      properties:
+        id: { type: string }
+        sort_order: { type: integer }
+        url: { type: string, description: Path of the public JPEG. }
+    ResumePhotoList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ResumePhoto' }
     WorkerProfile:
       type: object
-      required: [user_id, nickname, legal_name, gender, age, hukou, id_number, contact, introduction, specialty, extra, signing_key, resume]
+      required: [user_id, nickname, legal_name, gender, age, hukou, id_number, contact, introduction, specialty, extra, signing_key, resume, photos]
       properties:
         user_id: { type: string }
         nickname: { type: string, description: Display nickname. Independent of legal_name. }
@@ -1928,6 +2038,9 @@ components:
         specialty: { type: string }
         extra: { type: string }
         signing_key: { $ref: '#/components/schemas/SigningKey' }
+        photos:
+          type: array
+          items: { $ref: '#/components/schemas/ResumePhoto' }
         resume:
           type: array
           items: { $ref: '#/components/schemas/ResumeEntry' }

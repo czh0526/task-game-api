@@ -328,6 +328,15 @@ CREATE TABLE IF NOT EXISTS resume_sign_requests (
     PRIMARY KEY (id),
     KEY idx_resume_req_worker (worker_user_id, created_at, id),
     KEY idx_resume_req_employer (employer_user_id, status, created_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS resume_photos (
+    id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(128) NOT NULL,
+    sort_order BIGINT NOT NULL,
+    image MEDIUMBLOB NULL,
+    created_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_resume_photos_user (user_id, sort_order, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
 	return execScript(ctx, conn, ddl)
 }

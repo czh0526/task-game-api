@@ -138,4 +138,8 @@ export type {
   CreateResumeVerificationBody,
   SignResumeBody,
   WorkerProfile,
+  ResumePhoto,
+  ResumePhotoList,
+  CreateResumePhotoBody,
+  ReorderResumePhotosBody,
 } from "./types.js";

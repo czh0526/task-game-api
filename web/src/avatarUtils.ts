@@ -62,6 +62,46 @@ export async function fileToAvatarDataUrl(file: File): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.88);
 }
 
+/** Longest edge kept for a resume gallery photo, matching the server. */
+export const RESUME_PHOTO_MAX_EDGE = 1600;
+
+/**
+ * Read an image File and produce a JPEG data URL that keeps the aspect ratio
+ * and shrinks the longest edge to 1600. The server stores the same shape.
+ */
+export async function fileToResumePhotoDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("请选择 JPG、PNG 或 GIF 图片");
+  }
+  if (file.size > 1024 * 1024) {
+    throw new Error("单张照片不能超过 1MB");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  const img = new Image();
+  try {
+    img.src = objectUrl;
+    await img.decode();
+  } catch {
+    throw new Error("这张图片无法解码，请换一张");
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+  const width = img.naturalWidth;
+  const height = img.naturalHeight;
+  if (!width || !height) throw new Error("图片尺寸无效");
+  const long = Math.max(width, height);
+  const scale = long > RESUME_PHOTO_MAX_EDGE ? RESUME_PHOTO_MAX_EDGE / long : 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("当前浏览器不支持图片处理");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
 const AVATAR_EVENT = "taskgame-avatar";
 const AVATAR_CHANNEL = "taskgame-avatar";
 const versions = new Map<string, number>();

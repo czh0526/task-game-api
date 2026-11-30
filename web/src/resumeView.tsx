@@ -1,8 +1,126 @@
 import { useState } from "react";
-import type { ResumeEntry, WorkerProfile } from "taskgame-client";
+import type { ResumeEntry, ResumePhoto, WorkerProfile } from "taskgame-client";
+import { fileToResumePhotoDataUrl } from "./avatarUtils";
+import { useApp } from "./context";
 import { personLabel } from "./person";
 import { canonicalResume, verifyPayload } from "./resumeCrypto";
 import { Button } from "./ui";
+
+export const RESUME_PHOTO_LIMIT = 5;
+
+export function PhotoGallery({
+  userId,
+  photos,
+  editable = false,
+  onChanged,
+  onError,
+}: {
+  userId: string;
+  photos: ResumePhoto[];
+  editable?: boolean;
+  onChanged?: () => Promise<void> | void;
+  onError?: (message: string) => void;
+}) {
+  const { client } = useApp();
+  const [busy, setBusy] = useState(false);
+  const items = photos ?? [];
+
+  async function upload(files: FileList | null) {
+    if (!client || !files?.length) return;
+    setBusy(true);
+    try {
+      let room = RESUME_PHOTO_LIMIT - items.length;
+      for (const file of files) {
+        if (room <= 0) {
+          onError?.("最多 5 张履历照片");
+          break;
+        }
+        const image = await fileToResumePhotoDataUrl(file);
+        await client.createResumePhoto({ image });
+        room -= 1;
+      }
+      await onChanged?.();
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : "照片上传失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(photoId: string) {
+    if (!client) return;
+    setBusy(true);
+    try {
+      await client.deleteResumePhoto(photoId);
+      await onChanged?.();
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : "删除照片失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function move(index: number, delta: number) {
+    if (!client) return;
+    const next = index + delta;
+    if (next < 0 || next >= items.length) return;
+    const ids = items.map((photo) => photo.id);
+    const [picked] = ids.splice(index, 1);
+    ids.splice(next, 0, picked);
+    setBusy(true);
+    try {
+      await client.reorderResumePhotos({ photo_ids: ids });
+      await onChanged?.();
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : "调整顺序失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="photo-gallery">
+      {items.length === 0 ? <p className="hint">还没有履历照片。</p> : null}
+      <ul className="photo-list">
+        {items.map((photo, index) => (
+          <li key={photo.id}>
+            <img src={client ? client.getResumePhoto(userId, photo.id) : photo.url} alt={`履历照片 ${index + 1}`} />
+            {editable ? (
+              <div className="photo-actions">
+                <Button type="button" kind="ghost" disabled={busy || index === 0} onClick={() => void move(index, -1)}>
+                  上移
+                </Button>
+                <Button type="button" kind="ghost" disabled={busy || index === items.length - 1} onClick={() => void move(index, 1)}>
+                  下移
+                </Button>
+                <Button type="button" kind="danger" disabled={busy} onClick={() => void remove(photo.id)}>
+                  删除
+                </Button>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {editable ? (
+        <label className="btn secondary">
+          添加照片
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/gif"
+            multiple
+            hidden
+            disabled={busy || items.length >= RESUME_PHOTO_LIMIT}
+            onChange={(event) => {
+              const files = event.target.files;
+              event.target.value = "";
+              void upload(files);
+            }}
+          />
+        </label>
+      ) : null}
+    </div>
+  );
+}
 
 export function PersonalFacts({ profile, empty }: { profile: WorkerProfile; empty: string }) {
   const rows: Array<[string, string]> = [

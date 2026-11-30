@@ -605,6 +605,34 @@ type WorkerProfile struct {
 	Extra        string        `json:"extra"`
 	SigningKey   SigningKey    `json:"signing_key"`
 	Resume       []ResumeEntry `json:"resume"`
+	Photos       []ResumePhoto `json:"photos"`
+}
+
+type ResumePhoto struct {
+	Id        string `json:"id"`
+	SortOrder int64  `json:"sort_order"`
+	Url       string `json:"url"`
+}
+
+type ResumePhotoList struct {
+	Items []ResumePhoto `json:"items"`
+}
+
+type CreateResumePhotoReq struct {
+	Image string `json:"image"`
+}
+
+type DeleteResumePhotoReq struct {
+	PhotoId string `path:"photoId" json:"-"`
+}
+
+type ReorderResumePhotosReq struct {
+	PhotoIds []string `json:"photo_ids"`
+}
+
+type GetResumePhotoReq struct {
+	UserId  string `path:"userId" json:"-"`
+	PhotoId string `path:"photoId" json:"-"`
 }
 
 type PatchMyProfileReq struct {

@@ -207,6 +207,26 @@ func (r *routingUserRepo) DeleteResumeRequests(ctx context.Context, workerID, en
 	return r.s.cells[r.s.byKey(ctx, workerID, KindUser)].Users().DeleteResumeRequests(ctx, workerID, entryID)
 }
 
+func (r *routingUserRepo) InsertResumePhoto(ctx context.Context, row model.ResumePhoto) error {
+	return r.s.cells[r.s.byKey(ctx, row.UserID, KindUser)].Users().InsertResumePhoto(ctx, row)
+}
+
+func (r *routingUserRepo) DeleteResumePhoto(ctx context.Context, userID, photoID string) error {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().DeleteResumePhoto(ctx, userID, photoID)
+}
+
+func (r *routingUserRepo) ListResumePhotos(ctx context.Context, userID string) ([]model.ResumePhoto, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().ListResumePhotos(ctx, userID)
+}
+
+func (r *routingUserRepo) GetResumePhoto(ctx context.Context, userID, photoID string) (model.ResumePhoto, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().GetResumePhoto(ctx, userID, photoID)
+}
+
+func (r *routingUserRepo) SetResumePhotoOrder(ctx context.Context, userID, photoID string, sortOrder int64) error {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().SetResumePhotoOrder(ctx, userID, photoID, sortOrder)
+}
+
 // ---------------------------------------------------------------- tasks ----
 
 type routingTaskRepo struct{ s *Store }

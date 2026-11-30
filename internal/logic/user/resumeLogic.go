@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"taskgame/internal/auth"
+	"taskgame/internal/biz"
 	"taskgame/internal/model"
 	"taskgame/internal/resume"
 	"taskgame/internal/svc"
@@ -206,6 +207,61 @@ func (l *ResumeLogic) GetUserProfile(req *types.GetUserProfileReq) (*types.Worke
 	return profileDTO(view), nil
 }
 
+func (l *ResumeLogic) CreatePhoto(req *types.CreateResumePhotoReq) (*types.ResumePhoto, error) {
+	userID, err := auth.Require(l.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req == nil {
+		return nil, biz.Invalid("image is required")
+	}
+	raw, err := decodeAvatarImage(req.Image)
+	if err != nil {
+		return nil, biz.Invalid(err.Error())
+	}
+	view, err := l.svcCtx.Resume.AddPhoto(l.ctx, userID, raw)
+	if err != nil {
+		return nil, err
+	}
+	return &types.ResumePhoto{Id: view.ID, SortOrder: view.SortOrder, Url: view.URL}, nil
+}
+
+func (l *ResumeLogic) DeletePhoto(req *types.DeleteResumePhotoReq) (*types.DeletedResumeEntry, error) {
+	userID, err := auth.Require(l.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req == nil {
+		req = &types.DeleteResumePhotoReq{}
+	}
+	if err := l.svcCtx.Resume.DeletePhoto(l.ctx, userID, req.PhotoId); err != nil {
+		return nil, err
+	}
+	return &types.DeletedResumeEntry{Id: req.PhotoId}, nil
+}
+
+func (l *ResumeLogic) ReorderPhotos(req *types.ReorderResumePhotosReq) (*types.ResumePhotoList, error) {
+	userID, err := auth.Require(l.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req == nil {
+		req = &types.ReorderResumePhotosReq{}
+	}
+	views, err := l.svcCtx.Resume.ReorderPhotos(l.ctx, userID, req.PhotoIds)
+	if err != nil {
+		return nil, err
+	}
+	return &types.ResumePhotoList{Items: photoDTOs(views)}, nil
+}
+
+func (l *ResumeLogic) PhotoJPEG(req *types.GetResumePhotoReq) ([]byte, error) {
+	if req == nil {
+		req = &types.GetResumePhotoReq{}
+	}
+	return l.svcCtx.Resume.PhotoJPEG(l.ctx, req.UserId, req.PhotoId)
+}
+
 func (l *ResumeLogic) Verify(req *types.VerifyResumeEntryReq) (*types.ResumeEntry, error) {
 	if req == nil {
 		req = &types.VerifyResumeEntryReq{}
@@ -252,7 +308,16 @@ func profileDTO(view resume.ProfileView) *types.WorkerProfile {
 			Registered: view.SigningAlg != "" && view.SigningPublicKey != "",
 		},
 		Resume: entries,
+		Photos: photoDTOs(view.Photos),
 	}
+}
+
+func photoDTOs(photos []resume.PhotoView) []types.ResumePhoto {
+	out := make([]types.ResumePhoto, 0, len(photos))
+	for _, photo := range photos {
+		out = append(out, types.ResumePhoto{Id: photo.ID, SortOrder: photo.SortOrder, Url: photo.URL})
+	}
+	return out
 }
 
 func entryDTO(view resume.EntryView) types.ResumeEntry {

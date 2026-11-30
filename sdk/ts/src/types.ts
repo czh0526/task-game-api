@@ -688,6 +688,25 @@ export interface WorkerProfile {
   extra: string;
   signing_key: SigningKey;
   resume: ResumeEntry[];
+  photos: ResumePhoto[];
+}
+
+export interface ResumePhoto {
+  id: string;
+  sort_order: number;
+  url: string;
+}
+
+export interface ResumePhotoList {
+  items: ResumePhoto[];
+}
+
+export interface CreateResumePhotoBody {
+  image: string;
+}
+
+export interface ReorderResumePhotosBody {
+  photo_ids: string[];
 }
 
 export interface PersonalUpdate {

@@ -339,6 +339,16 @@ CREATE TABLE IF NOT EXISTS resume_sign_requests (
 CREATE INDEX IF NOT EXISTS idx_resume_req_worker ON resume_sign_requests (worker_user_id, created_at, id);
 CREATE INDEX IF NOT EXISTS idx_resume_req_employer ON resume_sign_requests (employer_user_id, status, created_at, id);
 
+CREATE TABLE IF NOT EXISTS resume_photos (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    image BLOB,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_resume_photos_user ON resume_photos (user_id, sort_order, id);
+
 CREATE TABLE IF NOT EXISTS idempotency_keys (
     user_id TEXT NOT NULL,
     method TEXT NOT NULL,

@@ -148,6 +148,7 @@ func TestWorkerProfileAndVerificationArePublic(t *testing.T) {
 	for _, path := range []string{
 		"/v1/users/usr_123/profile",
 		"/v1/users/usr_123/resume/rsm_abc/verification",
+		"/v1/users/usr_123/resume-photos/rph_abc",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()

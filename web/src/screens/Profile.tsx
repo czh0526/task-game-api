@@ -4,7 +4,7 @@ import { useApp } from "../context";
 import { formatError, isAbort } from "../format";
 import { personLabel } from "../person";
 import { bindSigningKeyForSign, canonicalResume, ed25519Available, signPayload } from "../resumeCrypto";
-import { ResumeList } from "../resumeView";
+import { PhotoGallery, ResumeList } from "../resumeView";
 import { href } from "../route";
 import { Button, ErrorNote, Field, OkNote, Screen } from "../ui";
 
@@ -351,6 +351,20 @@ export function Profile() {
             保存个人资料
           </Button>
         </form>
+      </section>
+
+      <section className="settings-block">
+        <h2>履历照片</h2>
+        <p className="hint">
+          可以上传 JPG、PNG 或 GIF。单张不超过 1M，最多 5 张。不上传也可以保存个人资料和工作经历。头像仍在「用户信息」里单独设置。照片不参与前雇主签名。
+        </p>
+        <PhotoGallery
+          userId={settings.userId}
+          photos={profile?.photos ?? []}
+          editable
+          onChanged={reload}
+          onError={setError}
+        />
       </section>
 
       {!cryptoOk ? (
