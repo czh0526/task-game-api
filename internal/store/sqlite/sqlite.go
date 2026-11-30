@@ -114,6 +114,12 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("migrate users email index: %w", err)
 	}
+	if err := addColumns(ctx, db, "resume_entries", map[string]string{
+		"employer_willing": "INTEGER NOT NULL DEFAULT 0",
+		"employer_phone":   "TEXT NOT NULL DEFAULT ''",
+	}); err != nil {
+		return err
+	}
 	if err := addColumns(ctx, db, "tasks", map[string]string{
 		"keywords":               "TEXT NOT NULL DEFAULT '[]'",
 		"attributes":             "TEXT NOT NULL DEFAULT '{}'",

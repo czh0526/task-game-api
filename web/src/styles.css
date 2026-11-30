@@ -225,6 +225,7 @@ code.mono, .mono { font-family: var(--mono); font-size: 0.86em; }
   border-radius: 8px;
   padding: 8px 10px;
 }
+.age-readout { min-height: 38px; display: flex; align-items: center; padding: 8px 2px; }
 .field input[readonly] {
   background: #f3eee6;
   color: var(--ink-soft);
@@ -1171,10 +1172,18 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
 .resume-actions { list-style: none; margin: 8px 0 16px; padding: 0; }
 .resume-actions li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
 .resume-skill { white-space: pre-wrap; }
-.resume-facts { margin: 0; }
-.resume-facts > div { display: grid; grid-template-columns: 6.5em 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.resume-facts dt { margin: 0; color: var(--ink-soft); }
+.resume-page .settings-block { margin-top: 16px; padding-top: 12px; }
+.resume-page .settings-block h2 { margin-bottom: 6px; }
+.resume-form { gap: 8px; }
+.resume-form .form-grid { gap: 8px 12px; }
+.resume-facts { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.resume-fact-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; margin: 0; }
+.resume-fact-row > div { min-width: 0; }
+.resume-fact-long { margin: 2px 0 0; }
+.resume-fact-long > div { display: grid; grid-template-columns: 6.5em 1fr; gap: 4px; padding: 3px 0; }
+.resume-facts dt { margin: 0; color: var(--ink-soft); font-size: 0.8rem; }
 .resume-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.resume-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .photo-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
 .photo-list li { width: 160px; }
 .photo-list img { width: 160px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
@@ -1393,7 +1402,7 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
   .topbar-health { display: none; }
   .topbar-account-name { max-width: 100px; }
   .main { padding: 20px 16px 48px; }
-  .form-grid, .role-row, .milestone-row, .facts, .chat-layout, .score-grid, .composer,
+  .form-grid, .resume-fact-row, .role-row, .milestone-row, .facts, .chat-layout, .score-grid, .composer,
   .task-layout, .task-hero {
     grid-template-columns: 1fr;
   }

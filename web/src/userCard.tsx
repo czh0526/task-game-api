@@ -204,7 +204,7 @@ export function UserCardHost() {
           ) : null}
 
           <section className="usercard-resume">
-            <h3>履历照片</h3>
+            <h3>个人照片</h3>
             <PhotoGallery userId={userId} photos={worker?.photos ?? []} />
             <h3>个人资料</h3>
             {worker ? <PersonalFacts profile={worker} empty="还没有填写个人资料。" /> : <p className="hint">还没有填写个人资料。</p>}

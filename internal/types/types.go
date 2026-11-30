@@ -578,17 +578,19 @@ type ResumeVerification struct {
 }
 
 type ResumeEntry struct {
-	Id             string             `json:"id"`
-	UserId         string             `json:"user_id"`
-	Role           string             `json:"role"`
-	EmployerName   string             `json:"employer_name"`
-	EmployerUserId string             `json:"employer_user_id"`
-	Start          string             `json:"start"`
-	End            string             `json:"end"`
-	Description    string             `json:"description"`
-	CreatedAt      string             `json:"created_at"`
-	UpdatedAt      string             `json:"updated_at"`
-	Verification   ResumeVerification `json:"verification"`
+	Id              string             `json:"id"`
+	UserId          string             `json:"user_id"`
+	Role            string             `json:"role"`
+	EmployerName    string             `json:"employer_name"`
+	EmployerUserId  string             `json:"employer_user_id"`
+	Start           string             `json:"start"`
+	End             string             `json:"end"`
+	Description     string             `json:"description"`
+	EmployerWilling bool               `json:"employer_willing"`
+	EmployerPhone   string             `json:"employer_phone"`
+	CreatedAt       string             `json:"created_at"`
+	UpdatedAt       string             `json:"updated_at"`
+	Verification    ResumeVerification `json:"verification"`
 }
 
 type WorkerProfile struct {
@@ -662,22 +664,26 @@ type ResumeEntryBody struct {
 }
 
 type CreateResumeEntryReq struct {
-	Role           string `json:"role"`
-	EmployerName   string `json:"employer_name"`
-	EmployerUserId string `json:"employer_user_id,optional"`
-	Start          string `json:"start"`
-	End            string `json:"end,optional"`
-	Description    string `json:"description,optional"`
+	Role            string `json:"role,optional"`
+	EmployerName    string `json:"employer_name,optional"`
+	EmployerUserId  string `json:"employer_user_id,optional"`
+	Start           string `json:"start"`
+	End             string `json:"end,optional"`
+	Description     string `json:"description,optional"`
+	EmployerWilling bool   `json:"employer_willing,optional"`
+	EmployerPhone   string `json:"employer_phone,optional"`
 }
 
 type UpdateResumeEntryReq struct {
-	EntryId        string `path:"entryId" json:"-"`
-	Role           string `json:"role"`
-	EmployerName   string `json:"employer_name"`
-	EmployerUserId string `json:"employer_user_id,optional"`
-	Start          string `json:"start"`
-	End            string `json:"end,optional"`
-	Description    string `json:"description,optional"`
+	EntryId         string `path:"entryId" json:"-"`
+	Role            string `json:"role,optional"`
+	EmployerName    string `json:"employer_name,optional"`
+	EmployerUserId  string `json:"employer_user_id,optional"`
+	Start           string `json:"start"`
+	End             string `json:"end,optional"`
+	Description     string `json:"description,optional"`
+	EmployerWilling bool   `json:"employer_willing,optional"`
+	EmployerPhone   string `json:"employer_phone,optional"`
 }
 
 type DeleteResumeEntryReq struct {

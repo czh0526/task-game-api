@@ -2,8 +2,7 @@ import { useState } from "react";
 import type { ResumeEntry, ResumePhoto, WorkerProfile } from "taskgame-client";
 import { fileToResumePhotoDataUrl } from "./avatarUtils";
 import { useApp } from "./context";
-import { personLabel } from "./person";
-import { canonicalResume, verifyPayload } from "./resumeCrypto";
+import { ageLabel } from "./idAge";
 import { Button } from "./ui";
 
 export const RESUME_PHOTO_LIMIT = 5;
@@ -32,7 +31,7 @@ export function PhotoGallery({
       let room = RESUME_PHOTO_LIMIT - items.length;
       for (const file of files) {
         if (room <= 0) {
-          onError?.("最多 5 张履历照片");
+          onError?.("最多 5 张个人照片");
           break;
         }
         const image = await fileToResumePhotoDataUrl(file);
@@ -80,11 +79,11 @@ export function PhotoGallery({
 
   return (
     <div className="photo-gallery">
-      {items.length === 0 ? <p className="hint">还没有履历照片。</p> : null}
+      {items.length === 0 ? <p className="hint">还没有个人照片。</p> : null}
       <ul className="photo-list">
         {items.map((photo, index) => (
           <li key={photo.id}>
-            <img src={client ? client.getResumePhoto(userId, photo.id) : photo.url} alt={`履历照片 ${index + 1}`} />
+            <img src={client ? client.getResumePhoto(userId, photo.id) : photo.url} alt={`个人照片 ${index + 1}`} />
             {editable ? (
               <div className="photo-actions">
                 <Button type="button" kind="ghost" disabled={busy || index === 0} onClick={() => void move(index, -1)}>
@@ -123,54 +122,51 @@ export function PhotoGallery({
 }
 
 export function PersonalFacts({ profile, empty }: { profile: WorkerProfile; empty: string }) {
-  const rows: Array<[string, string]> = [
+  const short: Array<[string, string]> = [
     ["姓名", profile.legal_name],
     ["性别", profile.gender],
-    ["年龄", profile.age > 0 ? `${profile.age} 岁` : ""],
     ["户口所在地", profile.hukou],
     ["身份证号", profile.id_number],
+    ["年龄", ageLabel(profile.age)],
     ["联系方式", profile.contact],
+  ];
+  const long: Array<[string, string]> = [
     ["个人介绍", profile.introduction],
     ["特长说明", profile.specialty],
     ["其它补充", profile.extra],
-  ].filter((row): row is [string, string] => Boolean(row[1]));
-  if (rows.length === 0) return <p className="hint">{empty}</p>;
+  ].filter((row): row is [string, string] => Boolean(row[1]?.trim()));
+  const anyShort = short.some(([, value]) => value.trim());
+  if (!anyShort && long.length === 0) return <p className="hint">{empty}</p>;
   return (
-    <dl className="resume-facts">
-      {rows.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="resume-facts">
+      <dl className="resume-fact-row">
+        {short.slice(0, 3).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value.trim() || "—"}</dd>
+          </div>
+        ))}
+      </dl>
+      <dl className="resume-fact-row">
+        {short.slice(3).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value.trim() || "—"}</dd>
+          </div>
+        ))}
+      </dl>
+      {long.length > 0 ? (
+        <dl className="resume-fact-long">
+          {long.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </div>
   );
-}
-
-export function VerifyBadge({ status }: { status: string }) {
-  if (status === "verified") return <span className="verify-badge ok">已核验</span>;
-  return <span className="verify-badge">未核验</span>;
-}
-
-export function signerLabel(entry: ResumeEntry): string {
-  const verification = entry.verification;
-  if (!verification?.signer_user_id) return "";
-  return personLabel(verification.signer_nickname, verification.signer_user_id);
-}
-
-/** Rebuild the canonical message from the fields currently on the entry. */
-export function canonicalFromEntry(entry: ResumeEntry): string {
-  return canonicalResume({
-    entry_id: entry.id,
-    worker_user_id: entry.user_id,
-    role: entry.role,
-    employer_user_id: entry.employer_user_id,
-    employer_name: entry.employer_name,
-    start: entry.start,
-    end: entry.end ?? "",
-    description: entry.description ?? "",
-    signer_user_id: entry.verification?.signer_user_id ?? "",
-  });
 }
 
 export function ResumeList({
@@ -186,55 +182,23 @@ export function ResumeList({
   return (
     <ul className={compact ? "resume-list compact" : "resume-list"}>
       {entries.map((entry) => (
-        <ResumeItem key={entry.id} entry={entry} compact={compact} />
+        <ResumeItem key={entry.id} entry={entry} />
       ))}
     </ul>
   );
 }
 
-function ResumeItem({ entry, compact }: { entry: ResumeEntry; compact: boolean }) {
-  const verified = entry.verification?.status === "verified" && entry.verification.valid;
-  const [local, setLocal] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const when = entry.end ? `${entry.start} – ${entry.end}` : `${entry.start} – 至今`;
-  const signer = signerLabel(entry);
-
-  async function onVerify() {
-    setBusy(true);
-    try {
-      const payload = canonicalFromEntry(entry);
-      const ok = await verifyPayload(entry.verification.public_key, payload, entry.verification.signature);
-      const same = payload === entry.verification.canonical_payload;
-      setLocal(ok && same ? "本地核验通过：签名与当前内容一致。" : "本地核验失败：内容已变化，或签名与公钥不匹配。");
-    } catch {
-      setLocal("这台浏览器暂时不能做本地核验。");
-    } finally {
-      setBusy(false);
-    }
-  }
-
+function ResumeItem({ entry }: { entry: ResumeEntry }) {
+  const willing = Boolean(entry.employer_willing);
   return (
     <li className="resume-item">
-      <div className="resume-item-head">
-        <strong>{entry.role}</strong>
-        <VerifyBadge status={verified && local?.startsWith("本地核验失败") ? "unsigned" : entry.verification?.status} />
-      </div>
       <p className="resume-meta">
-        {entry.employer_name} · {when}
-        {verified && signer ? ` · 签名雇主 ${signer}` : ""}
+        <span>开始时间 {entry.start}</span>
+        <span>结束时间 {entry.end || "至今"}</span>
       </p>
       {entry.description ? <p className="resume-desc">{entry.description}</p> : null}
-      {verified ? (
-        <div className="resume-verify">
-          <Button type="button" kind="ghost" pending={busy} onClick={() => void onVerify()}>
-            核验签名
-          </Button>
-          {local ? <span className="hint">{local}</span> : null}
-          {compact ? null : (
-            <span className="hint">算法 Ed25519。签名公钥已附在这条履历上，换设备也能核对。</span>
-          )}
-        </div>
-      ) : null}
+      <p className="resume-meta">雇主是否愿意协助确认：{willing ? "愿意" : "不愿意"}</p>
+      {willing && entry.employer_phone ? <p className="resume-meta">雇主电话 {entry.employer_phone}</p> : null}
     </li>
   );
 }

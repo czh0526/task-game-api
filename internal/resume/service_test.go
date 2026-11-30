@@ -123,22 +123,15 @@ func TestSignVerifyAndEditClearsValidity(t *testing.T) {
 	}
 
 	edited, err := svc.UpdateEntry(ctx, worker, entry.ID, EntryInput{
-		Role:           "日常保洁",
-		EmployerName:   "李家",
-		EmployerUserID: employer,
-		Start:          "2024-01",
-		End:            "2024-06",
-		Description:    "改成每天上门",
+		Start:       "2024-01",
+		End:         "2024-06",
+		Description: "改成每天上门",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if edited.Status != StatusUnsigned || edited.Valid || edited.Signature != "" || edited.SignedPayload != "" {
-		t.Fatalf("edit should clear validity: status=%s sig=%q payload=%q", edited.Status, edited.Signature, edited.SignedPayload)
-	}
-	checked, err := svc.Verify(ctx, worker, entry.ID)
-	if err != nil || checked.Valid || checked.Status != StatusUnsigned {
-		t.Fatalf("verify after edit valid=%v status=%s err=%v", checked.Valid, checked.Status, err)
+	if edited.Signature == "" || edited.SignedPayload == "" {
+		t.Fatal("editing a work entry should leave the stored signature in place")
 	}
 }
 
@@ -478,6 +471,36 @@ func TestPhotoLimits(t *testing.T) {
 	}
 	if len(empty.Photos) != 0 {
 		t.Fatalf("empty gallery len %d", len(empty.Photos))
+	}
+}
+
+func TestEmployerConfirmationPhone(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open("file:"+filepath.Join(t.TempDir(), "resume.db")+"?mode=rwc", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	svc := New(st)
+	worker := "usr_worker"
+	if _, err := svc.CreateEntry(ctx, worker, EntryInput{Start: "2024-01", EmployerWilling: true}); err == nil {
+		t.Fatal("willing without a phone should fail")
+	}
+	entry, err := svc.CreateEntry(ctx, worker, EntryInput{
+		Start: "2024-01", Description: "日常保洁", EmployerWilling: true, EmployerPhone: "13800138000",
+	})
+	if err != nil || !entry.EmployerWilling || entry.EmployerPhone != "13800138000" {
+		t.Fatalf("mobile %+v err %v", entry.EmployerPhone, err)
+	}
+	land, err := svc.CreateEntry(ctx, worker, EntryInput{
+		Start: "2023-01", End: "2023-12", EmployerWilling: true, EmployerPhone: "010-12345678",
+	})
+	if err != nil || land.EmployerPhone != "010-12345678" {
+		t.Fatalf("landline %+v err %v", land.EmployerPhone, err)
+	}
+	cleared, err := svc.UpdateEntry(ctx, worker, entry.ID, EntryInput{Start: "2024-01", Description: "日常保洁"})
+	if err != nil || cleared.EmployerWilling || cleared.EmployerPhone != "" {
+		t.Fatalf("unwilling should clear the phone: willing=%v phone=%q err=%v", cleared.EmployerWilling, cleared.EmployerPhone, err)
 	}
 }
 

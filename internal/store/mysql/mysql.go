@@ -305,6 +305,8 @@ CREATE TABLE IF NOT EXISTS resume_entries (
     start_ym VARCHAR(7) NOT NULL,
     end_ym VARCHAR(7) NOT NULL DEFAULT '',
     description VARCHAR(4000) NOT NULL DEFAULT '',
+    employer_willing TINYINT NOT NULL DEFAULT 0,
+    employer_phone VARCHAR(32) NOT NULL DEFAULT '',
     signature VARCHAR(128) NOT NULL DEFAULT '',
     signature_alg VARCHAR(32) NOT NULL DEFAULT '',
     signer_user_id VARCHAR(128) NOT NULL DEFAULT '',
@@ -338,7 +340,42 @@ CREATE TABLE IF NOT EXISTS resume_photos (
     PRIMARY KEY (id),
     KEY idx_resume_photos_user (user_id, sort_order, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
-	return execScript(ctx, conn, ddl)
+	if err := execScript(ctx, conn, ddl); err != nil {
+		return err
+	}
+	return ensureResumeEntryColumns(ctx, conn)
+}
+
+func ensureResumeEntryColumns(ctx context.Context, conn *sql.Conn) error {
+	var has int
+	if err := conn.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'resume_entries'`).Scan(&has); err != nil {
+		return err
+	}
+	if has == 0 {
+		return nil
+	}
+	columns := []struct{ name, def string }{
+		{name: "employer_willing", def: "TINYINT NOT NULL DEFAULT 0"},
+		{name: "employer_phone", def: "VARCHAR(32) NOT NULL DEFAULT ''"},
+	}
+	for _, col := range columns {
+		var n int
+		if err := conn.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM information_schema.COLUMNS
+			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'resume_entries' AND COLUMN_NAME = ?`, col.name).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		stmt := fmt.Sprintf("ALTER TABLE resume_entries ADD COLUMN %s %s", col.name, col.def)
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("mysql resume_entries.%s: %w", col.name, err)
+		}
+	}
+	return nil
 }
 
 // ensureUserColumn adds a users column, or, when widenToText is set, changes an

@@ -55,7 +55,7 @@ func (s *Service) AddPhoto(ctx context.Context, userID string, raw []byte) (Phot
 		return PhotoView{}, err
 	}
 	if len(existing) >= MaxPhotos {
-		return PhotoView{}, biz.Invalid("最多 5 张履历照片")
+		return PhotoView{}, biz.Invalid("最多 5 张个人照片")
 	}
 	sortOrder := int64(0)
 	if len(existing) > 0 {

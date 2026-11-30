@@ -340,10 +340,12 @@ type (
 		Role           string             `json:"role"`
 		EmployerName   string             `json:"employer_name"`
 		EmployerUserId string             `json:"employer_user_id"`
-		Start          string             `json:"start"`
-		End            string             `json:"end"`
-		Description    string             `json:"description"`
-		CreatedAt      string             `json:"created_at"`
+		Start           string             `json:"start"`
+		End             string             `json:"end"`
+		Description     string             `json:"description"`
+		EmployerWilling bool               `json:"employer_willing"`
+		EmployerPhone   string             `json:"employer_phone"`
+		CreatedAt       string             `json:"created_at"`
 		UpdatedAt      string             `json:"updated_at"`
 		Verification   ResumeVerification `json:"verification"`
 	}

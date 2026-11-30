@@ -651,12 +651,14 @@ export interface ResumeVerification {
 }
 
 export interface ResumeEntryInput {
-  role: string;
-  employer_name: string;
+  role?: string;
+  employer_name?: string;
   employer_user_id?: string;
   start: string;
   end?: string;
   description?: string;
+  employer_willing?: boolean;
+  employer_phone?: string;
 }
 
 export interface ResumeEntry {
@@ -668,6 +670,8 @@ export interface ResumeEntry {
   start: string;
   end: string;
   description: string;
+  employer_willing: boolean;
+  employer_phone: string;
   created_at: string;
   updated_at: string;
   verification: ResumeVerification;
@@ -712,6 +716,7 @@ export interface ReorderResumePhotosBody {
 export interface PersonalUpdate {
   legal_name?: string;
   gender?: string;
+  /** Ignored. The server recomputes age from id_number. */
   age?: number;
   hukou?: string;
   id_number?: string;

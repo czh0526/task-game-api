@@ -1,6 +1,28 @@
 package resume
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
+
+func TestAgeFromID(t *testing.T) {
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC) // 2026-11-30 23:00 in Shanghai
+	if got := AgeFromID("110101199001011234", now); got != 36 {
+		t.Fatalf("18-digit age %d", got)
+	}
+	if got := AgeFromID("110101900101123", now); got != 36 {
+		t.Fatalf("15-digit age %d", got)
+	}
+	if got := AgeFromID("110101199012011234", now); got != 35 {
+		t.Fatalf("birthday not yet reached %d", got)
+	}
+	if got := AgeFromID("", now); got != 0 {
+		t.Fatalf("empty %d", got)
+	}
+	if got := AgeFromID("110101199002301234", now); got != 0 {
+		t.Fatalf("bad date %d", got)
+	}
+}
 
 func TestMaskIDNumber(t *testing.T) {
 	cases := []struct {

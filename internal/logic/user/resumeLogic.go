@@ -100,12 +100,14 @@ func (l *ResumeLogic) UpdateEntry(req *types.UpdateResumeEntryReq) (*types.Resum
 		req = &types.UpdateResumeEntryReq{}
 	}
 	view, err := l.svcCtx.Resume.UpdateEntry(l.ctx, userID, req.EntryId, resume.EntryInput{
-		Role:           req.Role,
-		EmployerName:   req.EmployerName,
-		EmployerUserID: req.EmployerUserId,
-		Start:          req.Start,
-		End:            req.End,
-		Description:    req.Description,
+		Role:            req.Role,
+		EmployerName:    req.EmployerName,
+		EmployerUserID:  req.EmployerUserId,
+		Start:           req.Start,
+		End:             req.End,
+		Description:     req.Description,
+		EmployerWilling: req.EmployerWilling,
+		EmployerPhone:   req.EmployerPhone,
 	})
 	if err != nil {
 		return nil, err
@@ -276,12 +278,14 @@ func (l *ResumeLogic) Verify(req *types.VerifyResumeEntryReq) (*types.ResumeEntr
 
 func inputFromCreate(req *types.CreateResumeEntryReq) resume.EntryInput {
 	return resume.EntryInput{
-		Role:           req.Role,
-		EmployerName:   req.EmployerName,
-		EmployerUserID: req.EmployerUserId,
-		Start:          req.Start,
-		End:            req.End,
-		Description:    req.Description,
+		Role:            req.Role,
+		EmployerName:    req.EmployerName,
+		EmployerUserID:  req.EmployerUserId,
+		Start:           req.Start,
+		End:             req.End,
+		Description:     req.Description,
+		EmployerWilling: req.EmployerWilling,
+		EmployerPhone:   req.EmployerPhone,
 	}
 }
 
@@ -322,16 +326,18 @@ func photoDTOs(photos []resume.PhotoView) []types.ResumePhoto {
 
 func entryDTO(view resume.EntryView) types.ResumeEntry {
 	return types.ResumeEntry{
-		Id:             view.ID,
-		UserId:         view.UserID,
-		Role:           view.Role,
-		EmployerName:   view.EmployerName,
-		EmployerUserId: view.EmployerUserID,
-		Start:          view.StartYM,
-		End:            view.EndYM,
-		Description:    view.Description,
-		CreatedAt:      model.FormatTime(view.CreatedAt),
-		UpdatedAt:      model.FormatTime(view.UpdatedAt),
+		Id:              view.ID,
+		UserId:          view.UserID,
+		Role:            view.Role,
+		EmployerName:    view.EmployerName,
+		EmployerUserId:  view.EmployerUserID,
+		Start:           view.StartYM,
+		End:             view.EndYM,
+		Description:     view.Description,
+		EmployerWilling: view.EmployerWilling,
+		EmployerPhone:   view.EmployerPhone,
+		CreatedAt:       model.FormatTime(view.CreatedAt),
+		UpdatedAt:       model.FormatTime(view.UpdatedAt),
 		Verification: types.ResumeVerification{
 			Status:           view.Status,
 			Valid:            view.Valid,

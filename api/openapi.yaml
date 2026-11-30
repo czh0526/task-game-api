@@ -1888,7 +1888,9 @@ components:
         gender:
           type: string
           description: Empty, 男, or 女.
-        age: { type: integer, minimum: 0, maximum: 120, description: 0 means unset. }
+        age:
+          type: integer
+          description: Ignored. Age is recomputed from id_number.
         hukou: { type: string, maxLength: 80 }
         id_number:
           type: string
@@ -1942,7 +1944,7 @@ components:
             employer_user_id, employer_name, start, end, description, signer_user_id.
     ResumeEntryInput:
       type: object
-      required: [role, employer_name, start]
+      required: [start]
       properties:
         role: { type: string, maxLength: 40 }
         employer_name: { type: string, maxLength: 80 }
@@ -1954,9 +1956,15 @@ components:
           type: string
           description: YYYY-MM, or empty for an ongoing engagement
         description: { type: string, maxLength: 1000 }
+        employer_willing:
+          type: boolean
+          description: When true, employer_phone is required. When false, the phone is stored empty.
+        employer_phone:
+          type: string
+          description: Chinese mobile 1[3-9] plus 9 digits, or landline 0 plus area code and number.
     ResumeEntry:
       type: object
-      required: [id, user_id, role, employer_name, employer_user_id, start, end, description, created_at, updated_at, verification]
+      required: [id, user_id, role, employer_name, employer_user_id, start, end, description, employer_willing, employer_phone, created_at, updated_at, verification]
       properties:
         id: { type: string }
         user_id: { type: string }
@@ -1966,6 +1974,8 @@ components:
         start: { type: string }
         end: { type: string }
         description: { type: string }
+        employer_willing: { type: boolean }
+        employer_phone: { type: string }
         created_at: { type: string }
         updated_at: { type: string }
         verification: { $ref: '#/components/schemas/ResumeVerification' }
@@ -2028,7 +2038,9 @@ components:
         nickname: { type: string, description: Display nickname. Independent of legal_name. }
         legal_name: { type: string }
         gender: { type: string }
-        age: { type: integer }
+        age:
+          type: integer
+          description: Whole years in Asia/Shanghai from the ID birth date. 0 when the ID is empty or the date cannot be parsed.
         hukou: { type: string }
         id_number:
           type: string

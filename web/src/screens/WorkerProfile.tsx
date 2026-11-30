@@ -7,7 +7,7 @@ import { href } from "../route";
 import { PersonalFacts, PhotoGallery, ResumeList } from "../resumeView";
 import { ErrorNote, Screen } from "../ui";
 
-/** Public worker page: skill description and resume, including signature status. */
+/** Public worker page: personal details, photos, and work history. */
 export function WorkerProfileScreen({ userId }: { userId: string }) {
   const { client, settings } = useApp();
   const [profile, setProfile] = useState<WorkerProfile | null>(null);
@@ -39,7 +39,8 @@ export function WorkerProfileScreen({ userId }: { userId: string }) {
   return (
     <Screen
       title={title}
-      lede="个人资料和分段工作经历。标成「已核验」的经历由前雇主签名。身份证号在这里只显示部分数字。"
+      lede="个人资料和分段工作经历。身份证号在这里只显示部分数字。雇主愿意协助确认时，会留下电话。"
+      className="resume-page"
     >
       {self ? (
         <p className="hint">
@@ -51,7 +52,7 @@ export function WorkerProfileScreen({ userId }: { userId: string }) {
       {profile ? (
         <>
           <section className="settings-block">
-            <h2>履历照片</h2>
+            <h2>个人照片</h2>
             <PhotoGallery userId={userId} photos={profile.photos ?? []} />
           </section>
           <section className="settings-block">

@@ -51,10 +51,12 @@ func (r *userRepo) InsertResumeEntry(ctx context.Context, row model.ResumeEntry)
 	_, err := r.q.ExecContext(ctx, `
 		INSERT INTO resume_entries (
 			id, user_id, role, employer_name, employer_user_id, start_ym, end_ym, description,
+			employer_willing, employer_phone,
 			signature, signature_alg, signer_user_id, signer_public_key, signed_payload, signed_at,
 			created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', '', '', ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', '', '', ?, ?)`,
 		row.ID, row.UserID, row.Role, row.EmployerName, row.EmployerUserID, row.StartYM, row.EndYM, row.Description,
+		boolInt(row.EmployerWilling), row.EmployerPhone,
 		model.FormatTime(row.CreatedAt), model.FormatTime(row.UpdatedAt))
 	return err
 }
@@ -63,10 +65,10 @@ func (r *userRepo) UpdateResumeContent(ctx context.Context, row model.ResumeEntr
 	return execTouch(ctx, r.q, `
 		UPDATE resume_entries SET
 			role = ?, employer_name = ?, employer_user_id = ?, start_ym = ?, end_ym = ?, description = ?,
-			signature = '', signature_alg = '', signer_user_id = '', signer_public_key = '',
-			signed_payload = '', signed_at = '', updated_at = ?
+			employer_willing = ?, employer_phone = ?, updated_at = ?
 		WHERE id = ? AND user_id = ?`,
 		row.Role, row.EmployerName, row.EmployerUserID, row.StartYM, row.EndYM, row.Description,
+		boolInt(row.EmployerWilling), row.EmployerPhone,
 		model.FormatTime(row.UpdatedAt), row.ID, row.UserID)
 }
 
@@ -83,6 +85,7 @@ func (r *userRepo) SetResumeSignature(ctx context.Context, row model.ResumeEntry
 func (r *userRepo) GetResumeEntry(ctx context.Context, userID, entryID string) (model.ResumeEntry, error) {
 	row := r.q.QueryRowContext(ctx, `
 		SELECT id, user_id, role, employer_name, employer_user_id, start_ym, end_ym, description,
+			COALESCE(employer_willing, 0), COALESCE(employer_phone, ''),
 			COALESCE(signature, ''), COALESCE(signature_alg, ''), COALESCE(signer_user_id, ''),
 			COALESCE(signer_public_key, ''), COALESCE(signed_payload, ''), COALESCE(signed_at, ''),
 			created_at, updated_at
@@ -97,6 +100,7 @@ func (r *userRepo) GetResumeEntry(ctx context.Context, userID, entryID string) (
 func (r *userRepo) ListResumeEntries(ctx context.Context, userID string) ([]model.ResumeEntry, error) {
 	rows, err := r.q.QueryContext(ctx, `
 		SELECT id, user_id, role, employer_name, employer_user_id, start_ym, end_ym, description,
+			COALESCE(employer_willing, 0), COALESCE(employer_phone, ''),
 			COALESCE(signature, ''), COALESCE(signature_alg, ''), COALESCE(signer_user_id, ''),
 			COALESCE(signer_public_key, ''), COALESCE(signed_payload, ''), COALESCE(signed_at, ''),
 			created_at, updated_at
@@ -285,11 +289,14 @@ func scanResumePhoto(row rowScanner, withImage bool) (model.ResumePhoto, error) 
 func scanResumeEntry(row rowScanner) (model.ResumeEntry, error) {
 	var e model.ResumeEntry
 	var created, updated string
+	var willing int
 	err := row.Scan(
 		&e.ID, &e.UserID, &e.Role, &e.EmployerName, &e.EmployerUserID, &e.StartYM, &e.EndYM, &e.Description,
+		&willing, &e.EmployerPhone,
 		&e.Signature, &e.SignatureAlg, &e.SignerUserID, &e.SignerPublicKey, &e.SignedPayload, &e.SignedAt,
 		&created, &updated,
 	)
+	e.EmployerWilling = willing != 0
 	if err != nil {
 		return model.ResumeEntry{}, err
 	}
@@ -322,6 +329,13 @@ func scanResumeRequest(row rowScanner) (model.ResumeSignRequest, error) {
 		return model.ResumeSignRequest{}, err
 	}
 	return req, nil
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func execTouch(ctx context.Context, q querier, query string, args ...any) error {

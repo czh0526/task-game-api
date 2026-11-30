@@ -2,7 +2,9 @@ package resume
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"taskgame/internal/biz"
 	"taskgame/internal/model"
@@ -15,7 +17,6 @@ const (
 	maxIntroRunes     = 2000
 	maxSpecialtyRunes = 2000
 	maxExtraRunes     = 2000
-	maxAge            = 120
 )
 
 var (
@@ -58,9 +59,6 @@ func normalizePersonal(in model.Personal) (model.Personal, error) {
 	if gender != "" && gender != "男" && gender != "女" {
 		return model.Personal{}, biz.Invalid("gender must be 男, 女, or empty")
 	}
-	if in.Age < 0 || in.Age > maxAge {
-		return model.Personal{}, biz.Invalid("age must be from 1 to 120, or 0 when unset")
-	}
 	hukou, err := normalizeText(in.Hukou, maxPlaceRunes, true)
 	if err != nil {
 		return model.Personal{}, biz.Invalid("hukou must be at most 80 characters")
@@ -88,7 +86,7 @@ func normalizePersonal(in model.Personal) (model.Personal, error) {
 	return model.Personal{
 		LegalName:    name,
 		Gender:       gender,
-		Age:          in.Age,
+		Age:          0,
 		Hukou:        hukou,
 		IDNumber:     idNumber,
 		Contact:      contact,
@@ -96,6 +94,72 @@ func normalizePersonal(in model.Personal) (model.Personal, error) {
 		Specialty:    specialty,
 		Extra:        extra,
 	}, nil
+}
+
+var shanghai = func() *time.Location {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return time.FixedZone("CST", 8*60*60)
+	}
+	return loc
+}()
+
+// AgeFromID returns whole years as of now in Asia/Shanghai.
+// 18-digit IDs use YYYYMMDD at characters 7–14. 15-digit IDs use YYMMDD at
+// characters 7–12, with the year read as 19YY. Empty or unparseable values are 0.
+func AgeFromID(idNumber string, now time.Time) int64 {
+	birth, ok := birthFromID(idNumber)
+	if !ok {
+		return 0
+	}
+	today := now.In(shanghai)
+	years := today.Year() - birth.Year()
+	if today.Month() < birth.Month() || (today.Month() == birth.Month() && today.Day() < birth.Day()) {
+		years--
+	}
+	if years < 0 {
+		return 0
+	}
+	return int64(years)
+}
+
+func birthFromID(idNumber string) (time.Time, bool) {
+	id := strings.ToUpper(strings.TrimSpace(idNumber))
+	var year, month, day int
+	var err error
+	switch len(id) {
+	case 18:
+		year, err = strconv.Atoi(id[6:10])
+		if err != nil {
+			return time.Time{}, false
+		}
+		month, err = strconv.Atoi(id[10:12])
+		if err != nil {
+			return time.Time{}, false
+		}
+		day, err = strconv.Atoi(id[12:14])
+	case 15:
+		yy, yerr := strconv.Atoi(id[6:8])
+		if yerr != nil {
+			return time.Time{}, false
+		}
+		year = 1900 + yy
+		month, err = strconv.Atoi(id[8:10])
+		if err != nil {
+			return time.Time{}, false
+		}
+		day, err = strconv.Atoi(id[10:12])
+	default:
+		return time.Time{}, false
+	}
+	if err != nil || month < 1 || month > 12 || day < 1 || day > 31 {
+		return time.Time{}, false
+	}
+	birth := time.Date(year, time.Month(month), day, 0, 0, 0, 0, shanghai)
+	if birth.Year() != year || int(birth.Month()) != month || birth.Day() != day {
+		return time.Time{}, false
+	}
+	return birth, true
 }
 
 func normalizeIDNumber(raw string) (string, error) {

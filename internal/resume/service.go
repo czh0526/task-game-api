@@ -23,19 +23,23 @@ const (
 )
 
 var (
-	monthPattern = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
-	entryIDPat   = regexp.MustCompile(`^rsm_[A-Za-z0-9]+$`)
-	requestIDPat = regexp.MustCompile(`^rsq_[A-Za-z0-9]+$`)
+	monthPattern  = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
+	mobilePhone   = regexp.MustCompile(`^1[3-9]\d{9}$`)
+	landlinePhone = regexp.MustCompile(`^0\d{2,3}-?\d{7,8}$`)
+	entryIDPat    = regexp.MustCompile(`^rsm_[A-Za-z0-9]+$`)
+	requestIDPat  = regexp.MustCompile(`^rsq_[A-Za-z0-9]+$`)
 )
 
 // EntryInput is the worker-authored content of one resume row.
 type EntryInput struct {
-	Role           string
-	EmployerName   string
-	EmployerUserID string
-	Start          string
-	End            string
-	Description    string
+	Role            string
+	EmployerName    string
+	EmployerUserID  string
+	Start           string
+	End             string
+	Description     string
+	EmployerWilling bool
+	EmployerPhone   string
 }
 
 // EntryView is a resume row plus the verification result anyone can recompute.
@@ -140,6 +144,7 @@ func (s *Service) loadProfile(ctx context.Context, userID string, fullID bool) (
 		views = append(views, s.entryView(ctx, entry))
 	}
 	personal := extra.Personal
+	personal.Age = AgeFromID(personal.IDNumber, s.now())
 	if !fullID {
 		personal.IDNumber = MaskIDNumber(personal.IDNumber)
 	}
@@ -164,6 +169,7 @@ func (s *Service) SetPersonal(ctx context.Context, userID string, in model.Perso
 	if err != nil {
 		return ProfileView{}, err
 	}
+	personal.Age = AgeFromID(personal.IDNumber, s.now())
 	if err := s.ensureUser(ctx, userID); err != nil {
 		return ProfileView{}, err
 	}
@@ -213,16 +219,18 @@ func (s *Service) CreateEntry(ctx context.Context, userID string, in EntryInput)
 	}
 	now := s.now().UTC()
 	row := model.ResumeEntry{
-		ID:             id.New("rsm_"),
-		UserID:         userID,
-		Role:           norm.Role,
-		EmployerName:   norm.EmployerName,
-		EmployerUserID: norm.EmployerUserID,
-		StartYM:        norm.Start,
-		EndYM:          norm.End,
-		Description:    norm.Description,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:              id.New("rsm_"),
+		UserID:          userID,
+		Role:            norm.Role,
+		EmployerName:    norm.EmployerName,
+		EmployerUserID:  norm.EmployerUserID,
+		StartYM:         norm.Start,
+		EndYM:           norm.End,
+		Description:     norm.Description,
+		EmployerWilling: norm.EmployerWilling,
+		EmployerPhone:   norm.EmployerPhone,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 	if err := s.store.Users().InsertResumeEntry(ctx, row); err != nil {
 		return EntryView{}, err
@@ -230,7 +238,8 @@ func (s *Service) CreateEntry(ctx context.Context, userID string, in EntryInput)
 	return s.entryView(ctx, row), nil
 }
 
-// UpdateEntry replaces the content. Any change clears the signature.
+// UpdateEntry replaces the visible work-history fields. Signatures are left
+// as stored; the website no longer asks employers to sign these rows.
 func (s *Service) UpdateEntry(ctx context.Context, userID, entryID string, in EntryInput) (EntryView, error) {
 	current, err := s.ownedEntry(ctx, userID, entryID)
 	if err != nil {
@@ -252,20 +261,15 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, entryID string, in En
 	next.StartYM = norm.Start
 	next.EndYM = norm.End
 	next.Description = norm.Description
+	next.EmployerWilling = norm.EmployerWilling
+	next.EmployerPhone = norm.EmployerPhone
 	if sameContent(current, next) {
 		return s.entryView(ctx, current), nil
 	}
 	next.UpdatedAt = s.now().UTC()
-	next.Signature = ""
-	next.SignatureAlg = ""
-	next.SignerUserID = ""
-	next.SignerPublicKey = ""
-	next.SignedPayload = ""
-	next.SignedAt = ""
 	if err := s.store.Users().UpdateResumeContent(ctx, next); err != nil {
 		return EntryView{}, err
 	}
-	_ = s.store.Users().CancelPendingResumeRequests(ctx, userID, entryID, next.UpdatedAt)
 	return s.entryView(ctx, next), nil
 }
 
@@ -553,17 +557,18 @@ func (s *Service) nickname(ctx context.Context, userID string) string {
 
 func sameContent(a, b model.ResumeEntry) bool {
 	return a.Role == b.Role && a.EmployerName == b.EmployerName && a.EmployerUserID == b.EmployerUserID &&
-		a.StartYM == b.StartYM && a.EndYM == b.EndYM && a.Description == b.Description
+		a.StartYM == b.StartYM && a.EndYM == b.EndYM && a.Description == b.Description &&
+		a.EmployerWilling == b.EmployerWilling && a.EmployerPhone == b.EmployerPhone
 }
 
 func normalizeEntry(in EntryInput) (EntryInput, error) {
-	role, err := normalizeText(in.Role, maxRoleRunes, false)
-	if err != nil || role == "" {
-		return EntryInput{}, biz.Invalid("role must be 1 to 40 characters")
+	role, err := normalizeText(in.Role, maxRoleRunes, true)
+	if err != nil {
+		return EntryInput{}, biz.Invalid("role must be at most 40 characters")
 	}
-	name, err := normalizeText(in.EmployerName, maxNameRunes, false)
-	if err != nil || name == "" {
-		return EntryInput{}, biz.Invalid("employer name must be 1 to 80 characters")
+	name, err := normalizeText(in.EmployerName, maxNameRunes, true)
+	if err != nil {
+		return EntryInput{}, biz.Invalid("employer name must be at most 80 characters")
 	}
 	desc, err := normalizeText(in.Description, maxDescRunes, true)
 	if err != nil {
@@ -581,14 +586,34 @@ func normalizeEntry(in EntryInput) (EntryInput, error) {
 		return EntryInput{}, biz.Invalid("end must not be before start")
 	}
 	employer := strings.TrimSpace(in.EmployerUserID)
+	phone := ""
+	if in.EmployerWilling {
+		phone, err = normalizeEmployerPhone(in.EmployerPhone)
+		if err != nil {
+			return EntryInput{}, err
+		}
+	}
 	return EntryInput{
-		Role:           role,
-		EmployerName:   name,
-		EmployerUserID: employer,
-		Start:          start,
-		End:            end,
-		Description:    desc,
+		Role:            role,
+		EmployerName:    name,
+		EmployerUserID:  employer,
+		Start:           start,
+		End:             end,
+		Description:     desc,
+		EmployerWilling: in.EmployerWilling,
+		EmployerPhone:   phone,
 	}, nil
+}
+
+// Chinese mobile is 11 digits starting with 1. Landline is a 0 area code of
+// 3 or 4 digits, an optional hyphen, then 7 or 8 digits.
+func normalizeEmployerPhone(raw string) (string, error) {
+	phone := strings.TrimSpace(raw)
+	phone = strings.ReplaceAll(phone, " ", "")
+	if mobilePhone.MatchString(phone) || landlinePhone.MatchString(phone) {
+		return phone, nil
+	}
+	return "", biz.Invalid("employer phone must be a Chinese mobile or landline")
 }
 
 // normalizeText trims and rejects control characters other than newline and tab.

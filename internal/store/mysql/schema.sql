@@ -291,6 +291,8 @@ CREATE TABLE IF NOT EXISTS resume_entries (
     start_ym VARCHAR(7) NOT NULL,
     end_ym VARCHAR(7) NOT NULL DEFAULT '',
     description VARCHAR(4000) NOT NULL DEFAULT '',
+    employer_willing TINYINT NOT NULL DEFAULT 0,
+    employer_phone VARCHAR(32) NOT NULL DEFAULT '',
     signature VARCHAR(128) NOT NULL DEFAULT '',
     signature_alg VARCHAR(32) NOT NULL DEFAULT '',
     signer_user_id VARCHAR(128) NOT NULL DEFAULT '',

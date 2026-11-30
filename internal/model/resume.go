@@ -38,6 +38,9 @@ type ResumeEntry struct {
 	StartYM         string
 	EndYM           string
 	Description     string
+	// EmployerWilling is whether the former employer will help a later employer confirm this job.
+	EmployerWilling bool
+	EmployerPhone   string
 	Signature       string
 	SignatureAlg    string
 	SignerUserID    string

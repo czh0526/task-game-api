@@ -313,6 +313,8 @@ CREATE TABLE IF NOT EXISTS resume_entries (
     start_ym TEXT NOT NULL,
     end_ym TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
+    employer_willing INTEGER NOT NULL DEFAULT 0,
+    employer_phone TEXT NOT NULL DEFAULT '',
     signature TEXT NOT NULL DEFAULT '',
     signature_alg TEXT NOT NULL DEFAULT '',
     signer_user_id TEXT NOT NULL DEFAULT '',
