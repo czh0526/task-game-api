@@ -1,6 +1,6 @@
-# 任务游戏 Web
+# 家政服务 Web
 
-给发布者和执行者用的本地演示界面。文案是中文，任务 id、状态和字段名保持英文。页面通过 [`sdk/ts`](../sdk/ts)（npm 包名 `taskgame-client`）调用本机 API，不走 registry。
+给雇主和服务者用的本地演示界面。文案是中文，任务 id、状态和字段名保持英文。页面通过 [`sdk/ts`](../sdk/ts)（npm 包名 `taskgame-client`）调用本机 API，不走 registry。独占、竞争、协作和模拟托管都还在，页面上把它们说成专属上门、多人应征和协作上门。
 
 ## 运行
 
@@ -31,7 +31,9 @@ npm run build
 
 ## 账号
 
-打开页面先注册或登录。密码至少 8 个字符。注册时可以选填昵称，也可以以后再设。服务签发的 JWT 与 `make token` 相同（HS256，`sub` 为 `usr_…`）。侧栏把当前用户显示成昵称（没有昵称时才用用户 id 的后 6 位占位），下面是邮箱。侧栏「设置」打开用户信息页：邮箱和用户 id 只读，昵称可以保存和更新。退出登录会清掉本机令牌。密码不能在这一页修改。
+打开页面先注册或登录。密码至少 8 个字符。注册时可以选填昵称，也可以以后再设。服务签发的 JWT 与 `make token` 相同（HS256，`sub` 为 `usr_…`）。顶栏把当前用户显示成昵称（没有昵称时才用用户 id 的后 6 位占位）。「用户信息」里邮箱和用户 id 只读，昵称可以保存和更新。退出登录会清掉本机令牌。密码不能在这一页修改。
+
+「我的履历」（`#/profile`）把姓名、性别、户口所在地排成一行，身份证号、年龄、联系方式排成下一行。年龄不填写，按身份证号里的出生日期计算（18 位取第 7–14 位，15 位按 19YY）。身份证号在自己的页面是完整的，公开档案只显示前 6 位和后 4 位（更短的号码只留首尾）。联系方式、个人介绍、特长说明和其它补充按填写原文公开。个人照片单张不超过 1M，最多 5 张。工作经历只记开始时间、结束时间（空着表示至今）、工作介绍，以及雇主是否愿意协助确认；愿意时再填雇主电话，不愿意则不留电话。服务者档案是 `#/users/{userId}`，需求详情里服务者名字旁的「履历」也进这里。
 
 侧栏和登录页里的「开发快捷身份」仍可切回静态密钥：
 
@@ -39,11 +41,11 @@ npm run build
 
 | 角色 | `X-Api-Key` | 用户 id |
 | --- | --- | --- |
-| 发布者 | `dev-publisher-key` | `usr_publisher` |
-| 执行者 | `dev-executor-key` | `usr_executor` |
+| 雇主 | `dev-publisher-key` | `usr_publisher` |
+| 服务者 | `dev-executor-key` | `usr_executor` |
 | 裁定者 | `dev-arbiter-key` | `usr_arbiter` |
 
-展开后，两个角色按钮会写回对应的 API Key 和用户 id。Base URL、API Key、用户 id 都可以改。第二个执行者没有静态密钥时：
+展开后，两个角色按钮会写回对应的 API Key 和用户 id。Base URL、API Key、用户 id 都可以改。第二位服务者没有静态密钥时：
 
 ```bash
 make token USER_ID=usr_extra
@@ -86,6 +88,6 @@ make run               # etc/taskgame.yaml, API on http://127.0.0.1:8891
 cd web && npm install && npm run dev
 ```
 
-Open `http://localhost:5137` for the public homepage: visitors can browse exclusive, competitive, and collaborative tasks without signing in. Use 「登录 / 注册」 in the header to reach `#/login`; after signing in with email and password, the JWT and user id are stored in `localStorage` and sent as Bearer. Nickname is optional at register and can be saved later on 设置 (`#/settings`). Email is shown there and is read-only. The collapsed「开发快捷身份」panel still switches `dev-publisher-key` (`usr_publisher`) and `dev-executor-key` (`usr_executor`). Connection settings live in `taskgame.web.settings`. Optional `VITE_TASKGAME_BASE_URL` applies only before that key exists. The left nav has no sessions entry. Friends, requests, the friend picker, chat headers, and participant labels show the nickname alone. A missing nickname falls back to `...` plus the last 6 characters of the user id. Clicking someone else's nickname opens that pair's direct chat in a new tab. Friendship is not required and is not created. The same chat id is reused. Double-click a friend (or use 发消息) to open `#/chat/{chatId}` in a new browser tab. That page loads `GET /chats/{id}` and `GET /chats/{id}/messages`. The task detail page still has the task chat.
+Open `http://localhost:5137` for the public homepage: visitors can browse exclusive, competitive, and collaborative housekeeping demands without signing in. `#/profile` edits personal details and work history. Age is calculated from the ID number. A work entry can record whether the employer is willing to help confirm it, and a phone number only when they are. `#/users/{userId}` shows the same compact profile with a masked ID. Use 「登录 / 注册」 in the header to reach `#/login`; after signing in with email and password, the JWT and user id are stored in `localStorage` and sent as Bearer. Nickname is optional at register and can be saved later on 设置 (`#/settings`). Email is shown there and is read-only. The collapsed「开发快捷身份」panel still switches `dev-publisher-key` (`usr_publisher`) and `dev-executor-key` (`usr_executor`). Connection settings live in `taskgame.web.settings`. Optional `VITE_TASKGAME_BASE_URL` applies only before that key exists. The left nav has no sessions entry. Friends, requests, the friend picker, chat headers, and participant labels show the nickname alone. A missing nickname falls back to `...` plus the last 6 characters of the user id. Clicking someone else's nickname opens that pair's direct chat in a new tab. Friendship is not required and is not created. The same chat id is reused. Double-click a friend (or use 发消息) to open `#/chat/{chatId}` in a new browser tab. That page loads `GET /chats/{id}` and `GET /chats/{id}/messages`. The task detail page still has the task chat.
 
 Exclusive and competitive tasks can use `payment.mode = milestone`. The create form keeps `payment.amount` as the escrow total and checks that stage amounts sum to it. Collaborative creates stay `one_shot`. After funding, the task page submits, confirms, and revises one `milestone_id` at a time.

@@ -44,34 +44,34 @@ export function viewerHint(task: TaskViewTask, me: string | undefined): string {
   switch (task.status) {
     case "draft":
       return role === "publisher"
-        ? "任务还在草稿中。完成注资后，执行者才能看到并接单。"
-        : "发布者尚未注资。注资后任务才会对外开放。";
+        ? "任务还在草稿中。完成注资后，服务者才能看到并接单。"
+        : "雇主尚未注资。注资后任务才会对外开放。";
     case "open":
       if (role === "publisher") {
         if (task.kind === "collaborative" && unified) {
-          return "席位已经坐满。点击「开始任务」，任务进入进行中。";
+          return "席位已经坐满。点击「开始服务」，需求进入进行中。";
         }
         if (!canInviteTask(me, task)) {
-          return "等待执行者接单。名额已满，暂时无法邀请新人。";
+          return "等待服务者接单。名额已满，暂时无法邀请新人。";
         }
-        return "等待执行者接单。你可以邀请合适的人参与。";
+        return "等待服务者接单。你可以邀请合适的人参与。";
       }
       if (role === "executor") return "任务正在招募。条件合适的话，现在就可以接单。";
-      return "任务正在招募执行者。接单后即可参与。";
+      return "任务正在招募服务者。接单后即可参与。";
     case "active":
-      if (role === "publisher") return "执行者正在处理。收到完成通知后由你发起结算。";
-      if (role === "executor") return "任务进行中。完成后点「通知完成」，等待发布者结算。";
-      return "执行者正在处理，通知完成后将进入待结算。";
+      if (role === "publisher") return "服务者正在处理。收到完成通知后由你发起结算。";
+      if (role === "executor") return "任务进行中。完成后点「通知完成」，等待雇主结算。";
+      return "服务者正在处理，通知完成后将进入待结算。";
     case "in_review":
-      if (role === "publisher") return "执行者已通知完成，等你发起结算；认为未完成可以请对方返工。";
-      if (role === "executor") return "你已通知完成，正在等待发布者发起结算，请留意结果。";
-      return "执行者已通知完成，等待发布者发起结算。";
+      if (role === "publisher") return "服务者已通知完成，等你发起结算；认为未完成可以请对方返工。";
+      if (role === "executor") return "你已通知完成，正在等待雇主发起结算，请留意结果。";
+      return "服务者已通知完成，等待雇主发起结算。";
     case "disputed":
       return "任务进入争议处理。双方可以提交协商方案，裁定人可以作出裁定。";
     case "settled":
       return "任务已结算完成，托管金额已全部处理。";
     case "cancelled":
-      return "任务已取消，未支付的托管已退回发布者。";
+      return "任务已取消，未支付的托管已退回雇主。";
     default:
       return "查看任务信息和参与记录。";
   }
@@ -98,9 +98,9 @@ export function stageTone(status: string): StageTone {
 export function viewerLabel(role: ViewerRole): string {
   switch (role) {
     case "publisher":
-      return "发布者";
+      return "雇主";
     case "executor":
-      return "执行者";
+      return "服务者";
     case "observer":
       return "围观者";
     case "guest":

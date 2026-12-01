@@ -5,6 +5,7 @@ import { useApp } from "./context";
 import { formatError } from "./format";
 import { DevIdentity } from "./identity";
 import { nicknameError, nicknameServerError } from "./person";
+import { ensureSigningKey } from "./resumeCrypto";
 import { afterLoginHash, type AuthMode } from "./route";
 import type { Settings } from "./settings";
 import { Button, ErrorNote, Field } from "./ui";
@@ -68,9 +69,15 @@ export function LoginForm({
           ? { email: email.trim(), password, ...(trimmedNick ? { nickname: trimmedNick } : {}) }
           : { email: email.trim(), password };
       const session = mode === "register" ? await anon.register(body) : await anon.login(body);
-      const me = await anon.withAuth(bearer(session.access_token)).me();
+      const authed = anon.withAuth(bearer(session.access_token));
+      const me = await authed.me();
       if (me.id !== session.user.id) {
         throw new Error("登录返回的用户和令牌不一致");
+      }
+      try {
+        await ensureSigningKey(authed, me.id);
+      } catch {
+        // Sign-in still succeeds. The next signed-in page retries key setup.
       }
       setSettings({
         ...settings,

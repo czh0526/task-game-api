@@ -128,6 +128,7 @@ Host: 127.0.0.1
 Port: $http_port
 Mode: dev
 Timeout: 10000
+MaxBytes: 3145728
 Auth:
   JwtSecret: drill-jwt-secret-change-me-32b
   TokenTTL: 24h

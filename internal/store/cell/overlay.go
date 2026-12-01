@@ -166,6 +166,122 @@ func (r *overlayUserRepo) ListScoreEvents(ctx context.Context, userID string, li
 	return out, nil
 }
 
+func (r *overlayUserRepo) GetProfileExtras(ctx context.Context, id string) (model.ProfileExtras, error) {
+	extra, err := r.repoFor(ctx, id).GetProfileExtras(ctx, id)
+	if err == nil || !errors.Is(err, store.ErrNotFound) {
+		return extra, err
+	}
+	for _, c := range r.others() {
+		if extra, gerr := c.Users().GetProfileExtras(ctx, id); gerr == nil {
+			return extra, nil
+		}
+	}
+	return model.ProfileExtras{}, store.ErrNotFound
+}
+
+func (r *overlayUserRepo) SetPersonal(ctx context.Context, id string, personal model.Personal) error {
+	return r.repoFor(ctx, id).SetPersonal(ctx, id, personal)
+}
+
+func (r *overlayUserRepo) SetSigningKey(ctx context.Context, id, alg, publicKey string) error {
+	return r.repoFor(ctx, id).SetSigningKey(ctx, id, alg, publicKey)
+}
+
+func (r *overlayUserRepo) InsertResumeEntry(ctx context.Context, row model.ResumeEntry) error {
+	return r.repoFor(ctx, row.UserID).InsertResumeEntry(ctx, row)
+}
+
+func (r *overlayUserRepo) UpdateResumeContent(ctx context.Context, row model.ResumeEntry) error {
+	return r.repoFor(ctx, row.UserID).UpdateResumeContent(ctx, row)
+}
+
+func (r *overlayUserRepo) SetResumeSignature(ctx context.Context, row model.ResumeEntry) error {
+	return r.repoFor(ctx, row.UserID).SetResumeSignature(ctx, row)
+}
+
+func (r *overlayUserRepo) GetResumeEntry(ctx context.Context, userID, entryID string) (model.ResumeEntry, error) {
+	return r.repoFor(ctx, userID).GetResumeEntry(ctx, userID, entryID)
+}
+
+func (r *overlayUserRepo) ListResumeEntries(ctx context.Context, userID string) ([]model.ResumeEntry, error) {
+	return r.repoFor(ctx, userID).ListResumeEntries(ctx, userID)
+}
+
+func (r *overlayUserRepo) DeleteResumeEntry(ctx context.Context, userID, entryID string) error {
+	return r.repoFor(ctx, userID).DeleteResumeEntry(ctx, userID, entryID)
+}
+
+func (r *overlayUserRepo) InsertResumeRequest(ctx context.Context, row model.ResumeSignRequest) error {
+	return r.repoFor(ctx, row.WorkerUserID).InsertResumeRequest(ctx, row)
+}
+
+func (r *overlayUserRepo) UpdateResumeRequest(ctx context.Context, row model.ResumeSignRequest) error {
+	return r.repoFor(ctx, row.WorkerUserID).UpdateResumeRequest(ctx, row)
+}
+
+func (r *overlayUserRepo) GetResumeRequest(ctx context.Context, id string) (model.ResumeSignRequest, error) {
+	row, err := r.inner.GetResumeRequest(ctx, id)
+	if err == nil || !errors.Is(err, store.ErrNotFound) {
+		return row, err
+	}
+	for _, c := range r.others() {
+		if row, gerr := c.Users().GetResumeRequest(ctx, id); gerr == nil {
+			return row, nil
+		}
+	}
+	return model.ResumeSignRequest{}, store.ErrNotFound
+}
+
+func (r *overlayUserRepo) ListResumeRequestsByWorker(ctx context.Context, userID string) ([]model.ResumeSignRequest, error) {
+	return r.repoFor(ctx, userID).ListResumeRequestsByWorker(ctx, userID)
+}
+
+func (r *overlayUserRepo) ListResumeRequestsByEmployer(ctx context.Context, userID string) ([]model.ResumeSignRequest, error) {
+	out, err := r.inner.ListResumeRequestsByEmployer(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range r.others() {
+		part, gerr := c.Users().ListResumeRequestsByEmployer(ctx, userID)
+		if gerr != nil {
+			return nil, gerr
+		}
+		out = append(out, part...)
+	}
+	if out == nil {
+		out = []model.ResumeSignRequest{}
+	}
+	return out, nil
+}
+
+func (r *overlayUserRepo) CancelPendingResumeRequests(ctx context.Context, workerID, entryID string, now time.Time) error {
+	return r.repoFor(ctx, workerID).CancelPendingResumeRequests(ctx, workerID, entryID, now)
+}
+
+func (r *overlayUserRepo) DeleteResumeRequests(ctx context.Context, workerID, entryID string) error {
+	return r.repoFor(ctx, workerID).DeleteResumeRequests(ctx, workerID, entryID)
+}
+
+func (r *overlayUserRepo) InsertResumePhoto(ctx context.Context, row model.ResumePhoto) error {
+	return r.repoFor(ctx, row.UserID).InsertResumePhoto(ctx, row)
+}
+
+func (r *overlayUserRepo) DeleteResumePhoto(ctx context.Context, userID, photoID string) error {
+	return r.repoFor(ctx, userID).DeleteResumePhoto(ctx, userID, photoID)
+}
+
+func (r *overlayUserRepo) ListResumePhotos(ctx context.Context, userID string) ([]model.ResumePhoto, error) {
+	return r.repoFor(ctx, userID).ListResumePhotos(ctx, userID)
+}
+
+func (r *overlayUserRepo) GetResumePhoto(ctx context.Context, userID, photoID string) (model.ResumePhoto, error) {
+	return r.repoFor(ctx, userID).GetResumePhoto(ctx, userID, photoID)
+}
+
+func (r *overlayUserRepo) SetResumePhotoOrder(ctx context.Context, userID, photoID string, sortOrder int64) error {
+	return r.repoFor(ctx, userID).SetResumePhotoOrder(ctx, userID, photoID, sortOrder)
+}
+
 // overlayWebhookRepo finds subscriptions in every cell but writes the new
 // webhook (and its deliveries) in the current transaction's cell.
 type overlayWebhookRepo struct {

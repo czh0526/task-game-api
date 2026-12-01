@@ -11,8 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/jpeg"
 	_ "image/gif" // register GIF for image.Decode
+	"image/jpeg"
 	_ "image/png" // register PNG for image.Decode
 	"math"
 )
@@ -148,3 +148,79 @@ func whitePixel(img image.Image, x, y int) [3]float64 {
 }
 
 func lerp(a, b, t float64) float64 { return a + (b-a)*t }
+
+const (
+	// PhotoMaxEdge is the longest stored edge of a resume gallery photo.
+	PhotoMaxEdge = 1600
+	// PhotoQuality is the JPEG quality for gallery photos.
+	PhotoQuality = 85
+	// PhotoMaxInputBytes is 1 MiB. Larger uploads are rejected before decoding.
+	PhotoMaxInputBytes = 1 << 20
+)
+
+// FitJPEG keeps the picture's aspect ratio, composites transparency on white,
+// and shrinks the longest edge to PhotoMaxEdge. The result is a JPEG.
+func FitJPEG(src []byte) ([]byte, int, int, error) {
+	if len(src) == 0 {
+		return nil, 0, 0, errors.New("image is empty")
+	}
+	if len(src) > PhotoMaxInputBytes {
+		return nil, 0, 0, errors.New("单张照片不能超过 1MB")
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(src))
+	if err != nil {
+		return nil, 0, 0, errors.New("image must be a valid JPEG, PNG, or GIF")
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil, 0, 0, errors.New("image has no pixels")
+	}
+	if cfg.Width > MaxDimension || cfg.Height > MaxDimension {
+		return nil, 0, 0, fmt.Errorf("image is too large (max %dx%d)", MaxDimension, MaxDimension)
+	}
+	srcImage, _, err := image.Decode(bytes.NewReader(src))
+	if err != nil {
+		return nil, 0, 0, errors.New("image could not be decoded")
+	}
+	bounds := srcImage.Bounds()
+	sw, sh := bounds.Dx(), bounds.Dy()
+	tw, th := sw, sh
+	long := sw
+	if sh > long {
+		long = sh
+	}
+	if long > PhotoMaxEdge {
+		scale := float64(PhotoMaxEdge) / float64(long)
+		tw = int(math.Round(float64(sw) * scale))
+		th = int(math.Round(float64(sh) * scale))
+		if tw < 1 {
+			tw = 1
+		}
+		if th < 1 {
+			th = 1
+		}
+	}
+	out := image.NewRGBA(image.Rect(0, 0, tw, th))
+	for y := 0; y < th; y++ {
+		sy := bounds.Min.Y
+		if sh > 1 && th > 1 {
+			sy += y * (sh - 1) / (th - 1)
+		}
+		for x := 0; x < tw; x++ {
+			sx := bounds.Min.X
+			if sw > 1 && tw > 1 {
+				sx += x * (sw - 1) / (tw - 1)
+			}
+			px := whitePixel(srcImage, sx, sy)
+			i := out.PixOffset(x, y)
+			out.Pix[i] = uint8(px[0] + 0.5)
+			out.Pix[i+1] = uint8(px[1] + 0.5)
+			out.Pix[i+2] = uint8(px[2] + 0.5)
+			out.Pix[i+3] = 255
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: PhotoQuality}); err != nil {
+		return nil, 0, 0, fmt.Errorf("encode photo: %w", err)
+	}
+	return buf.Bytes(), tw, th, nil
+}

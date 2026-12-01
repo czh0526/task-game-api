@@ -67,7 +67,7 @@ export function Invites() {
   }
 
   return (
-    <Screen title="邀请" lede="待处理的任务邀请。席位邀请接受后会自动落到对应席位；旧的任务级邀请仍需到任务详情选席位。拒绝之后，指定人任务不能再接，除非发布者重新邀请。">
+    <Screen title="邀请" lede="待处理的任务邀请。席位邀请接受后会自动落到对应席位；旧的任务级邀请仍需到任务详情选席位。拒绝之后，指定人任务不能再接，除非雇主重新邀请。">
       <ErrorNote message={error} />
       {items.length === 0 ? <p className="empty">没有待处理的邀请。</p> : null}
       <ul className="task-list">

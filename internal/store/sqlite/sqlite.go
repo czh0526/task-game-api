@@ -90,9 +90,21 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	}
 	// Avatar columns are additive, so older database files get them on startup.
 	if err := addColumns(ctx, db, "users", map[string]string{
-		"avatar":            "BLOB",
-		"avatar_updated_at": "TEXT NOT NULL DEFAULT ''",
-		"avatar_ref":        "TEXT NOT NULL DEFAULT ''",
+		"avatar":             "BLOB",
+		"avatar_updated_at":  "TEXT NOT NULL DEFAULT ''",
+		"avatar_ref":         "TEXT NOT NULL DEFAULT ''",
+		"skill_description":  "TEXT NOT NULL DEFAULT ''",
+		"legal_name":         "TEXT NOT NULL DEFAULT ''",
+		"gender":             "TEXT NOT NULL DEFAULT ''",
+		"age":                "INTEGER NOT NULL DEFAULT 0",
+		"hukou":              "TEXT NOT NULL DEFAULT ''",
+		"id_number":          "TEXT NOT NULL DEFAULT ''",
+		"contact":            "TEXT NOT NULL DEFAULT ''",
+		"introduction":       "TEXT NOT NULL DEFAULT ''",
+		"specialty":          "TEXT NOT NULL DEFAULT ''",
+		"extra_note":         "TEXT NOT NULL DEFAULT ''",
+		"signing_alg":        "TEXT NOT NULL DEFAULT ''",
+		"signing_public_key": "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
@@ -101,6 +113,12 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		ON users (email) WHERE email IS NOT NULL AND email != ''`)
 	if err != nil {
 		return fmt.Errorf("migrate users email index: %w", err)
+	}
+	if err := addColumns(ctx, db, "resume_entries", map[string]string{
+		"employer_willing": "INTEGER NOT NULL DEFAULT 0",
+		"employer_phone":   "TEXT NOT NULL DEFAULT ''",
+	}); err != nil {
+		return err
 	}
 	if err := addColumns(ctx, db, "tasks", map[string]string{
 		"keywords":               "TEXT NOT NULL DEFAULT '[]'",

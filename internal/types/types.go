@@ -558,3 +558,189 @@ type SetFriendGroupReq struct {
 	IdempotencyKey string  `header:"Idempotency-Key,optional" json:"-"`
 	GroupId        *string `json:"group_id,optional"`
 }
+
+type SigningKey struct {
+	Alg        string `json:"alg"`
+	PublicKey  string `json:"public_key"`
+	Registered bool   `json:"registered"`
+}
+
+type ResumeVerification struct {
+	Status           string `json:"status"`
+	Valid            bool   `json:"valid"`
+	Alg              string `json:"alg"`
+	Signature        string `json:"signature"`
+	PublicKey        string `json:"public_key"`
+	SignerUserId     string `json:"signer_user_id"`
+	SignerNickname   string `json:"signer_nickname"`
+	SignedAt         string `json:"signed_at"`
+	CanonicalPayload string `json:"canonical_payload"`
+}
+
+type ResumeEntry struct {
+	Id              string             `json:"id"`
+	UserId          string             `json:"user_id"`
+	Role            string             `json:"role"`
+	EmployerName    string             `json:"employer_name"`
+	EmployerUserId  string             `json:"employer_user_id"`
+	Start           string             `json:"start"`
+	End             string             `json:"end"`
+	Description     string             `json:"description"`
+	EmployerWilling bool               `json:"employer_willing"`
+	EmployerPhone   string             `json:"employer_phone"`
+	CreatedAt       string             `json:"created_at"`
+	UpdatedAt       string             `json:"updated_at"`
+	Verification    ResumeVerification `json:"verification"`
+}
+
+type WorkerProfile struct {
+	UserId       string        `json:"user_id"`
+	Nickname     string        `json:"nickname"`
+	LegalName    string        `json:"legal_name"`
+	Gender       string        `json:"gender"`
+	Age          int64         `json:"age"`
+	Hukou        string        `json:"hukou"`
+	IDNumber     string        `json:"id_number"`
+	Contact      string        `json:"contact"`
+	Introduction string        `json:"introduction"`
+	Specialty    string        `json:"specialty"`
+	Extra        string        `json:"extra"`
+	SigningKey   SigningKey    `json:"signing_key"`
+	Resume       []ResumeEntry `json:"resume"`
+	Photos       []ResumePhoto `json:"photos"`
+}
+
+type ResumePhoto struct {
+	Id        string `json:"id"`
+	SortOrder int64  `json:"sort_order"`
+	Url       string `json:"url"`
+}
+
+type ResumePhotoList struct {
+	Items []ResumePhoto `json:"items"`
+}
+
+type CreateResumePhotoReq struct {
+	Image string `json:"image"`
+}
+
+type DeleteResumePhotoReq struct {
+	PhotoId string `path:"photoId" json:"-"`
+}
+
+type ReorderResumePhotosReq struct {
+	PhotoIds []string `json:"photo_ids"`
+}
+
+type GetResumePhotoReq struct {
+	UserId  string `path:"userId" json:"-"`
+	PhotoId string `path:"photoId" json:"-"`
+}
+
+type PatchMyProfileReq struct {
+	LegalName    string `json:"legal_name,optional"`
+	Gender       string `json:"gender,optional"`
+	Age          int64  `json:"age,optional"`
+	Hukou        string `json:"hukou,optional"`
+	IDNumber     string `json:"id_number,optional"`
+	Contact      string `json:"contact,optional"`
+	Introduction string `json:"introduction,optional"`
+	Specialty    string `json:"specialty,optional"`
+	Extra        string `json:"extra,optional"`
+}
+
+type PutSigningKeyReq struct {
+	Alg       string `json:"alg"`
+	PublicKey string `json:"public_key"`
+}
+
+type ResumeEntryBody struct {
+	Role           string `json:"role"`
+	EmployerName   string `json:"employer_name"`
+	EmployerUserId string `json:"employer_user_id,optional"`
+	Start          string `json:"start"`
+	End            string `json:"end,optional"`
+	Description    string `json:"description,optional"`
+}
+
+type CreateResumeEntryReq struct {
+	Role            string `json:"role,optional"`
+	EmployerName    string `json:"employer_name,optional"`
+	EmployerUserId  string `json:"employer_user_id,optional"`
+	Start           string `json:"start"`
+	End             string `json:"end,optional"`
+	Description     string `json:"description,optional"`
+	EmployerWilling bool   `json:"employer_willing,optional"`
+	EmployerPhone   string `json:"employer_phone,optional"`
+}
+
+type UpdateResumeEntryReq struct {
+	EntryId         string `path:"entryId" json:"-"`
+	Role            string `json:"role,optional"`
+	EmployerName    string `json:"employer_name,optional"`
+	EmployerUserId  string `json:"employer_user_id,optional"`
+	Start           string `json:"start"`
+	End             string `json:"end,optional"`
+	Description     string `json:"description,optional"`
+	EmployerWilling bool   `json:"employer_willing,optional"`
+	EmployerPhone   string `json:"employer_phone,optional"`
+}
+
+type DeleteResumeEntryReq struct {
+	EntryId string `path:"entryId" json:"-"`
+}
+
+type DeletedResumeEntry struct {
+	Id string `json:"id"`
+}
+
+type CreateResumeVerificationReq struct {
+	EntryId        string `path:"entryId" json:"-"`
+	EmployerUserId string `json:"employer_user_id,optional"`
+}
+
+type ListResumeVerificationReq struct {
+	Box string `form:"box,optional"`
+}
+
+type ResumeVerificationRequest struct {
+	Id               string `json:"id"`
+	EntryId          string `json:"entry_id"`
+	WorkerUserId     string `json:"worker_user_id"`
+	WorkerNickname   string `json:"worker_nickname"`
+	EmployerUserId   string `json:"employer_user_id"`
+	EmployerNickname string `json:"employer_nickname"`
+	Status           string `json:"status"`
+	Payload          string `json:"payload"`
+	Role             string `json:"role"`
+	EmployerName     string `json:"employer_name"`
+	Start            string `json:"start"`
+	End              string `json:"end"`
+	Description      string `json:"description"`
+	ContentMatches   bool   `json:"content_matches"`
+	EntryMissing     bool   `json:"entry_missing"`
+	CreatedAt        string `json:"created_at"`
+	UpdatedAt        string `json:"updated_at"`
+}
+
+type ResumeVerificationRequestList struct {
+	Items []ResumeVerificationRequest `json:"items"`
+}
+
+type SignResumeVerificationReq struct {
+	RequestId string `path:"requestId" json:"-"`
+	Signature string `json:"signature"`
+}
+
+type DeclineResumeVerificationReq struct {
+	RequestId string `path:"requestId" json:"-"`
+}
+
+type GetUserProfileReq struct {
+	UserId string `path:"userId" json:"-"`
+}
+
+type VerifyResumeEntryReq struct {
+	UserId  string `path:"userId" json:"-"`
+	EntryId string `path:"entryId" json:"-"`
+}

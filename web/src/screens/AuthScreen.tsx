@@ -6,7 +6,7 @@ import { Screen } from "../ui";
 export function AuthScreen({ mode }: { mode: AuthMode }) {
   return (
     <Screen
-      title={mode === "register" ? "注册任务游戏" : "登录任务游戏"}
+      title={mode === "register" ? "注册家政服务" : "登录家政服务"}
       lede="用邮箱和密码进入。成功后签发的 JWT 与现有 Bearer 鉴权相同（HS256，sub 为用户 id），并保存在这台浏览器里。新用户带有起始模拟积分，可以直接创建并注资。"
     >
       <LoginForm

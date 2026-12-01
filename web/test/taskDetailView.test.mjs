@@ -32,12 +32,12 @@ test("hint stops promising invites when the only slot is taken", () => {
 
 test("hint tells the publisher and the executor whose turn it is", () => {
   assert.match(viewerHint({ ...base, status: "draft" }, "usr_a"), /注资/);
-  assert.match(viewerHint({ ...base, status: "draft" }, "usr_b"), /发布者/);
-  assert.match(viewerHint({ ...base, status: "open" }, "usr_a"), /等待执行者接单/);
+  assert.match(viewerHint({ ...base, status: "draft" }, "usr_b"), /雇主/);
+  assert.match(viewerHint({ ...base, status: "open" }, "usr_a"), /等待服务者接单/);
   assert.match(viewerHint({ ...base, status: "open" }, "usr_b"), /接单/);
   assert.match(viewerHint({ ...base, status: "active" }, "usr_a"), /发起结算/);
   assert.match(viewerHint({ ...base, status: "in_review" }, "usr_a"), /发起结算/);
-  assert.match(viewerHint({ ...base, status: "in_review" }, "usr_b"), /等待发布者发起结算/);
+  assert.match(viewerHint({ ...base, status: "in_review" }, "usr_b"), /等待雇主发起结算/);
   assert.match(viewerHint({ ...base, status: "disputed" }, "usr_a"), /协商方案/);
   assert.match(viewerHint({ ...base, status: "settled" }, "usr_a"), /已结算/);
   assert.match(viewerHint({ ...base, status: "cancelled" }, "usr_a"), /已取消/);
@@ -49,14 +49,14 @@ test("collaborative unified seating changes the open hint", () => {
     kind: "collaborative",
     collaborative: { settlement_mode: "unified" },
   };
-  assert.match(viewerHint(collab, "usr_a"), /开始任务/);
-  assert.doesNotMatch(viewerHint({ ...collab, collaborative: { settlement_mode: "per_seat" } }, "usr_a"), /开始任务/);
+  assert.match(viewerHint(collab, "usr_a"), /开始服务/);
+  assert.doesNotMatch(viewerHint({ ...collab, collaborative: { settlement_mode: "per_seat" } }, "usr_a"), /开始服务/);
 });
 
 test("status tone and viewer labels are stable", () => {
   assert.equal(stageTone("in_review"), "warn");
   assert.equal(stageTone("disputed"), "bad");
   assert.equal(stageTone("draft"), "neutral");
-  assert.equal(viewerLabel("publisher"), "发布者");
+  assert.equal(viewerLabel("publisher"), "雇主");
   assert.equal(viewerLabel("guest"), "未登录");
 });

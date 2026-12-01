@@ -50,6 +50,7 @@ Host: 127.0.0.1
 Port: %d
 Mode: test
 Timeout: 10000
+MaxBytes: 3145728
 CpuThreshold: 0
 Log:
   Mode: console

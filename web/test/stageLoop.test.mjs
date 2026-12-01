@@ -174,7 +174,7 @@ test("cancel button follows the server: a submission returned for revision still
   assert.match(cancelReason({ ...task, status: "in_review" }, "usr_publisher") ?? "", /返工|结算/);
   assert.match(cancelReason({ ...task, status: "disputed" }, "usr_publisher") ?? "", /协商|裁定/);
   assert.match(cancelReason({ ...task, status: "settled" }, "usr_publisher") ?? "", /不能取消/);
-  assert.match(cancelReason(task, "usr_executor") ?? "", /只有发布者/);
+  assert.match(cancelReason(task, "usr_executor") ?? "", /只有雇主/);
 });
 
 test("per-seat collaboration can still cancel unfinished seats; frozen escrow cannot", () => {

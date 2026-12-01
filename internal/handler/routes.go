@@ -229,6 +229,86 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/users/:userId/avatar",
 					Handler: user.GetUserAvatarHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/me/profile",
+					Handler: user.GetMyProfileHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPatch,
+					Path:    "/me/profile",
+					Handler: user.UpdateMyProfileHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/me/signing-key",
+					Handler: user.PutSigningKeyHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/me/resume",
+					Handler: user.CreateResumeEntryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPatch,
+					Path:    "/me/resume/:entryId",
+					Handler: user.UpdateResumeEntryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/me/resume/:entryId",
+					Handler: user.DeleteResumeEntryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/me/resume/:entryId/verification-requests",
+					Handler: user.CreateResumeVerificationHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/me/resume-verification-requests",
+					Handler: user.ListResumeVerificationsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/resume-verification-requests/:requestId/sign",
+					Handler: user.SignResumeVerificationHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/resume-verification-requests/:requestId/decline",
+					Handler: user.DeclineResumeVerificationHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/users/:userId/profile",
+					Handler: user.GetUserProfileHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/users/:userId/resume/:entryId/verification",
+					Handler: user.VerifyResumeEntryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/me/resume-photos",
+					Handler: user.CreateResumePhotoHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/me/resume-photos/order",
+					Handler: user.ReorderResumePhotosHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/me/resume-photos/:photoId",
+					Handler: user.DeleteResumePhotoHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/users/:userId/resume-photos/:photoId",
+					Handler: user.GetResumePhotoHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithPrefix("/v1"),

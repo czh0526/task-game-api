@@ -225,6 +225,7 @@ code.mono, .mono { font-family: var(--mono); font-size: 0.86em; }
   border-radius: 8px;
   padding: 8px 10px;
 }
+.age-readout { min-height: 38px; display: flex; align-items: center; padding: 8px 2px; }
 .field input[readonly] {
   background: #f3eee6;
   color: var(--ink-soft);
@@ -1124,7 +1125,8 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
   padding: 20px; background: rgba(29, 26, 22, 0.5);
 }
 .usercard {
-  position: relative; width: min(420px, 100%);
+  position: relative; width: min(520px, 100%);
+  max-height: min(86vh, 760px); overflow: auto;
   padding: 24px; border: 1px solid var(--line); border-radius: 14px;
   background: var(--bg-raised); box-shadow: var(--shadow);
 }
@@ -1153,6 +1155,67 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
 .usercard-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .usercard-actions .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .usercard-tip { margin: 14px 0 0; color: var(--ink-soft); font-size: 0.78rem; line-height: 1.5; }
+.usercard-resume { margin: 0 0 16px; }
+.usercard-resume h3 { margin: 10px 0 4px; font-size: 0.92rem; }
+.usercard-resume p { margin: 0; white-space: pre-wrap; }
+.resume-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.resume-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fff; }
+.resume-item-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.resume-meta, .resume-desc { margin: 6px 0 0; color: var(--ink-soft); }
+.resume-desc { white-space: pre-wrap; }
+.resume-verify { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.verify-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  background: #f3efe8; color: #6b6256; font-size: 0.78rem;
+}
+.verify-badge.ok { background: #e5f4ea; color: #1d6b3a; }
+.resume-actions { list-style: none; margin: 8px 0 16px; padding: 0; }
+.resume-actions li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.resume-skill { white-space: pre-wrap; }
+.resume-page .settings-block { margin-top: 16px; padding-top: 12px; }
+.resume-page .settings-block h2 { margin-bottom: 6px; }
+.resume-form { gap: 8px; }
+.resume-form .form-grid { gap: 8px 12px; }
+.resume-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  align-items: start;
+}
+.resume-dates .field > span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 1.4em;
+  line-height: 1.4;
+}
+.resume-dates .field input { min-width: 0; }
+.resume-end-label small {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.resume-facts { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.resume-fact-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; margin: 0; }
+.resume-fact-row > div { min-width: 0; }
+.resume-facts dt { margin: 0; color: var(--ink-soft); font-size: 0.8rem; }
+.resume-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.resume-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.photo-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
+.photo-list li { width: 160px; }
+.photo-list img { width: 160px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+.photo-pending-label { margin: 4px 0 0; }
+.photo-missing {
+  width: 160px; height: 120px; margin: 0; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  padding: 8px; border-radius: 8px; border: 1px solid var(--line);
+  background: #f6f1e8; color: var(--ink-soft); font-size: 0.8rem;
+}
+.photo-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.person-with-resume { display: inline-flex; align-items: center; gap: 6px; }
+.resume-jump { font-size: 0.78rem; }
+.form textarea { width: 100%; box-sizing: border-box; }
 
 /* Login gate modal for protected pages opened while signed out. */
 .login-gate-backdrop { z-index: 1100; align-items: flex-start; overflow-y: auto; }
@@ -1364,7 +1427,7 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
   .topbar-health { display: none; }
   .topbar-account-name { max-width: 100px; }
   .main { padding: 20px 16px 48px; }
-  .form-grid, .role-row, .milestone-row, .facts, .chat-layout, .score-grid, .composer,
+  .form-grid, .resume-fact-row, .role-row, .milestone-row, .facts, .chat-layout, .score-grid, .composer,
   .task-layout, .task-hero {
     grid-template-columns: 1fr;
   }

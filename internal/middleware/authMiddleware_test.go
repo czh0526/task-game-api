@@ -143,6 +143,35 @@ func TestUserAvatarIsPublicWithoutCredentials(t *testing.T) {
 	}
 }
 
+func TestWorkerProfileAndVerificationArePublic(t *testing.T) {
+	m := NewAuthMiddleware(config.AuthConf{})
+	for _, path := range []string{
+		"/v1/users/usr_123/profile",
+		"/v1/users/usr_123/resume/rsm_abc/verification",
+		"/v1/users/usr_123/resume-photos/rph_abc",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		called := false
+		m.Handle(func(w http.ResponseWriter, r *http.Request) {
+			called = true
+			w.WriteHeader(http.StatusOK)
+		})(rec, req)
+		if !called || rec.Code != http.StatusOK {
+			t.Fatalf("anonymous %s: called=%v status=%d", path, called, rec.Code)
+		}
+	}
+	req := httptest.NewRequest(http.MethodPatch, "/v1/me/profile", nil)
+	rec := httptest.NewRecorder()
+	called := false
+	m.Handle(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+	})(rec, req)
+	if called || rec.Code == http.StatusOK {
+		t.Fatalf("anonymous profile edit: called=%v status=%d", called, rec.Code)
+	}
+}
+
 func TestAvatarUploadRequiresAuth(t *testing.T) {
 	m := NewAuthMiddleware(config.AuthConf{})
 	req := httptest.NewRequest(http.MethodPut, "/v1/me/avatar", nil)

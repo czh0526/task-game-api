@@ -15,6 +15,7 @@ import (
 	"taskgame/internal/notify"
 	"taskgame/internal/plane"
 	"taskgame/internal/projection"
+	"taskgame/internal/resume"
 	"taskgame/internal/scale"
 	"taskgame/internal/search"
 	"taskgame/internal/store"
@@ -36,6 +37,7 @@ type ServiceContext struct {
 	Auth       rest.Middleware
 	Engine     *engine.Engine
 	Accounts   *account.Service
+	Resume     *resume.Service
 	Store      store.Store
 	Dispatcher *webhook.Dispatcher
 	// Fanout (not *notify.Broker) so a multi-process deployment can supply a
@@ -142,6 +144,7 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 		Auth:     middleware.NewAuthMiddlewareWithDomain(c.Auth, domainMode, locator).Handle,
 		Engine:   engine.New(st, c.Escrow.Currency, engineOpts...),
 		Accounts: account.New(st, c.Auth.JwtSecret, c.Auth.TokenTTL, accountOpts...),
+		Resume:   resume.New(st),
 		Store:    st,
 		Notifier: notifier,
 		Scale:    rt,

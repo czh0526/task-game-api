@@ -21,7 +21,21 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_updated_at TEXT NOT NULL DEFAULT '',
     -- When set, the JPEG lives in the BlobStore and avatar is empty. Reads
     -- prefer the ref and fall back to the inline blob for legacy rows.
-    avatar_ref TEXT NOT NULL DEFAULT ''
+    avatar_ref TEXT NOT NULL DEFAULT '',
+    -- Older name for 特长说明. New writes also fill specialty.
+    skill_description TEXT NOT NULL DEFAULT '',
+    legal_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL DEFAULT '',
+    age INTEGER NOT NULL DEFAULT 0,
+    hukou TEXT NOT NULL DEFAULT '',
+    id_number TEXT NOT NULL DEFAULT '',
+    contact TEXT NOT NULL DEFAULT '',
+    introduction TEXT NOT NULL DEFAULT '',
+    specialty TEXT NOT NULL DEFAULT '',
+    extra_note TEXT NOT NULL DEFAULT '',
+    -- Account-bound Ed25519 public key. The private key never leaves the client.
+    signing_alg TEXT NOT NULL DEFAULT '',
+    signing_public_key TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -287,6 +301,55 @@ CREATE TABLE IF NOT EXISTS friend_group_members (
 );
 
 CREATE INDEX IF NOT EXISTS idx_friend_group_members_group ON friend_group_members (group_id);
+
+-- Work-resume entries belong to the worker (user_id). A signature is valid
+-- only for the canonical payload stored in signed_payload. Content edits clear it.
+CREATE TABLE IF NOT EXISTS resume_entries (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    employer_name TEXT NOT NULL,
+    employer_user_id TEXT NOT NULL DEFAULT '',
+    start_ym TEXT NOT NULL,
+    end_ym TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    employer_willing INTEGER NOT NULL DEFAULT 0,
+    employer_phone TEXT NOT NULL DEFAULT '',
+    signature TEXT NOT NULL DEFAULT '',
+    signature_alg TEXT NOT NULL DEFAULT '',
+    signer_user_id TEXT NOT NULL DEFAULT '',
+    signer_public_key TEXT NOT NULL DEFAULT '',
+    signed_payload TEXT NOT NULL DEFAULT '',
+    signed_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_resume_entries_user ON resume_entries (user_id, start_ym, id);
+
+CREATE TABLE IF NOT EXISTS resume_sign_requests (
+    id TEXT PRIMARY KEY,
+    entry_id TEXT NOT NULL,
+    worker_user_id TEXT NOT NULL,
+    employer_user_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_resume_req_worker ON resume_sign_requests (worker_user_id, created_at, id);
+CREATE INDEX IF NOT EXISTS idx_resume_req_employer ON resume_sign_requests (employer_user_id, status, created_at, id);
+
+CREATE TABLE IF NOT EXISTS resume_photos (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    image BLOB,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_resume_photos_user ON resume_photos (user_id, sort_order, id);
 
 CREATE TABLE IF NOT EXISTS idempotency_keys (
     user_id TEXT NOT NULL,

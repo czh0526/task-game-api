@@ -14,7 +14,9 @@ export type Route =
   | { name: "conversation"; id: string }
   | { name: "invites" }
   | { name: "friends" }
-  | { name: "settings" };
+  | { name: "settings" }
+  | { name: "profile" }
+  | { name: "worker"; id: string };
 
 const KINDS: TaskKind[] = ["exclusive", "competitive", "collaborative"];
 
@@ -32,6 +34,8 @@ export const href = {
   invites: "#/invites",
   friends: "#/friends",
   settings: "#/settings",
+  profile: "#/profile",
+  worker: (id: string) => `#/users/${encodeURIComponent(id)}`,
 };
 
 export function parseRoute(hash: string): Route {
@@ -53,6 +57,8 @@ export function parseRoute(hash: string): Route {
   if (head === "invites") return { name: "invites" };
   if (head === "friends") return { name: "friends" };
   if (head === "settings") return { name: "settings" };
+  if (head === "profile") return { name: "profile" };
+  if (head === "users" && parts[1]) return { name: "worker", id: safeDecode(parts[1]) };
   return { name: "home" };
 }
 
@@ -73,7 +79,8 @@ export function isProtectedRoute(route: Route): boolean {
     route.name === "conversation" ||
     route.name === "invites" ||
     route.name === "friends" ||
-    route.name === "settings"
+    route.name === "settings" ||
+    route.name === "profile"
   );
 }
 

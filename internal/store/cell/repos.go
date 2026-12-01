@@ -119,6 +119,114 @@ func (r *routingUserRepo) ListScoreEvents(ctx context.Context, userID string, li
 	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().ListScoreEvents(ctx, userID, limit)
 }
 
+func (r *routingUserRepo) GetProfileExtras(ctx context.Context, id string) (model.ProfileExtras, error) {
+	return r.s.cells[r.s.byKey(ctx, id, KindUser)].Users().GetProfileExtras(ctx, id)
+}
+
+func (r *routingUserRepo) SetPersonal(ctx context.Context, id string, personal model.Personal) error {
+	return r.s.cells[r.s.byKey(ctx, id, KindUser)].Users().SetPersonal(ctx, id, personal)
+}
+
+func (r *routingUserRepo) SetSigningKey(ctx context.Context, id, alg, publicKey string) error {
+	return r.s.cells[r.s.byKey(ctx, id, KindUser)].Users().SetSigningKey(ctx, id, alg, publicKey)
+}
+
+func (r *routingUserRepo) InsertResumeEntry(ctx context.Context, row model.ResumeEntry) error {
+	return r.s.cells[r.s.byKey(ctx, row.UserID, KindUser)].Users().InsertResumeEntry(ctx, row)
+}
+
+func (r *routingUserRepo) UpdateResumeContent(ctx context.Context, row model.ResumeEntry) error {
+	return r.s.cells[r.s.byKey(ctx, row.UserID, KindUser)].Users().UpdateResumeContent(ctx, row)
+}
+
+func (r *routingUserRepo) SetResumeSignature(ctx context.Context, row model.ResumeEntry) error {
+	return r.s.cells[r.s.byKey(ctx, row.UserID, KindUser)].Users().SetResumeSignature(ctx, row)
+}
+
+func (r *routingUserRepo) GetResumeEntry(ctx context.Context, userID, entryID string) (model.ResumeEntry, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().GetResumeEntry(ctx, userID, entryID)
+}
+
+func (r *routingUserRepo) ListResumeEntries(ctx context.Context, userID string) ([]model.ResumeEntry, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().ListResumeEntries(ctx, userID)
+}
+
+func (r *routingUserRepo) DeleteResumeEntry(ctx context.Context, userID, entryID string) error {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().DeleteResumeEntry(ctx, userID, entryID)
+}
+
+func (r *routingUserRepo) InsertResumeRequest(ctx context.Context, row model.ResumeSignRequest) error {
+	return r.s.cells[r.s.byKey(ctx, row.WorkerUserID, KindUser)].Users().InsertResumeRequest(ctx, row)
+}
+
+func (r *routingUserRepo) UpdateResumeRequest(ctx context.Context, row model.ResumeSignRequest) error {
+	return r.s.cells[r.s.byKey(ctx, row.WorkerUserID, KindUser)].Users().UpdateResumeRequest(ctx, row)
+}
+
+func (r *routingUserRepo) GetResumeRequest(ctx context.Context, id string) (model.ResumeSignRequest, error) {
+	var firstErr error
+	for _, c := range r.s.cells {
+		row, err := c.Users().GetResumeRequest(ctx, id)
+		if err == nil {
+			return row, nil
+		}
+		if !errors.Is(err, store.ErrNotFound) && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if firstErr != nil {
+		return model.ResumeSignRequest{}, firstErr
+	}
+	return model.ResumeSignRequest{}, store.ErrNotFound
+}
+
+func (r *routingUserRepo) ListResumeRequestsByWorker(ctx context.Context, userID string) ([]model.ResumeSignRequest, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().ListResumeRequestsByWorker(ctx, userID)
+}
+
+func (r *routingUserRepo) ListResumeRequestsByEmployer(ctx context.Context, userID string) ([]model.ResumeSignRequest, error) {
+	var out []model.ResumeSignRequest
+	for _, c := range r.s.cells {
+		part, err := c.Users().ListResumeRequestsByEmployer(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, part...)
+	}
+	if out == nil {
+		out = []model.ResumeSignRequest{}
+	}
+	return out, nil
+}
+
+func (r *routingUserRepo) CancelPendingResumeRequests(ctx context.Context, workerID, entryID string, now time.Time) error {
+	return r.s.cells[r.s.byKey(ctx, workerID, KindUser)].Users().CancelPendingResumeRequests(ctx, workerID, entryID, now)
+}
+
+func (r *routingUserRepo) DeleteResumeRequests(ctx context.Context, workerID, entryID string) error {
+	return r.s.cells[r.s.byKey(ctx, workerID, KindUser)].Users().DeleteResumeRequests(ctx, workerID, entryID)
+}
+
+func (r *routingUserRepo) InsertResumePhoto(ctx context.Context, row model.ResumePhoto) error {
+	return r.s.cells[r.s.byKey(ctx, row.UserID, KindUser)].Users().InsertResumePhoto(ctx, row)
+}
+
+func (r *routingUserRepo) DeleteResumePhoto(ctx context.Context, userID, photoID string) error {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().DeleteResumePhoto(ctx, userID, photoID)
+}
+
+func (r *routingUserRepo) ListResumePhotos(ctx context.Context, userID string) ([]model.ResumePhoto, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().ListResumePhotos(ctx, userID)
+}
+
+func (r *routingUserRepo) GetResumePhoto(ctx context.Context, userID, photoID string) (model.ResumePhoto, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().GetResumePhoto(ctx, userID, photoID)
+}
+
+func (r *routingUserRepo) SetResumePhotoOrder(ctx context.Context, userID, photoID string, sortOrder int64) error {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Users().SetResumePhotoOrder(ctx, userID, photoID, sortOrder)
+}
+
 // ---------------------------------------------------------------- tasks ----
 
 type routingTaskRepo struct{ s *Store }
