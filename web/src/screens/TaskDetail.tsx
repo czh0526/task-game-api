@@ -510,12 +510,7 @@ function confirmReason(task: Task, me: string): string | null {
   return null;
 }
 
-/** Name plus a link to the public skill and resume page. */
+/** Nickname only; clicking the name still opens the user card. */
 function WorkerChip({ userId }: { userId: string }) {
-  return (
-    <span className="person-with-resume">
-      <UserRef userId={userId} nameOnly />
-      <a className="resume-jump" href={href.worker(userId)}>履历</a>
-    </span>
-  );
+  return <UserRef userId={userId} nameOnly />;
 }

@@ -1190,8 +1190,6 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
   background: #f6f1e8; color: var(--ink-soft); font-size: 0.8rem;
 }
 .photo-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.person-with-resume { display: inline-flex; align-items: center; gap: 6px; }
-.resume-jump { font-size: 0.78rem; }
 .form textarea { width: 100%; box-sizing: border-box; }
 
 /* Login gate modal for protected pages opened while signed out. */
