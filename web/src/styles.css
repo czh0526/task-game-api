@@ -658,8 +658,6 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
   border-radius: 8px;
   background: var(--bg-raised);
 }
-.task-full-facts { margin-top: 0; }
-
 .actions { display: grid; gap: 12px; }
 .action { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .action-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }

@@ -9,7 +9,6 @@ import {
   RECURRENCE_LABEL,
   STATUS_LABEL,
   URGENCY_LABEL,
-  executorRequirementLabel,
   formatError,
   formatTime,
   isAbort,
@@ -397,28 +396,6 @@ export function TaskDetail({ id }: { id: string }) {
           )}
         </Panel>
       ) : null}
-
-      <Panel title="全部任务信息">
-        <div className="facts task-full-facts">
-          {(task.attributes?.latitude != null && task.attributes?.longitude != null) ? (
-            <Fact label="坐标" value={`${task.attributes.latitude}, ${task.attributes.longitude}`} />
-          ) : null}
-          {(task.attributes?.executor_requirements ?? []).length > 0 ? (
-            <Fact
-              label="完成者条件"
-              value={
-                <span className="person-list">
-                  {(task.attributes?.executor_requirements ?? []).map((item) => (
-                    <span key={item} className="card-keyword">{executorRequirementLabel(item)}</span>
-                  ))}
-                </span>
-              }
-            />
-          ) : null}
-          {task.cancel_reason ? <Fact label="取消原因" value={task.cancel_reason} /> : null}
-          {task.cancelled_at ? <Fact label="取消时间" value={formatTime(task.cancelled_at)} /> : null}
-        </div>
-      </Panel>
     </Screen>
   );
 }
