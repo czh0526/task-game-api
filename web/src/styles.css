@@ -819,6 +819,15 @@ button.person {
 button.person:hover { text-decoration: underline; }
 button.person:disabled { cursor: progress; opacity: 0.7; }
 .person-list { display: inline-flex; flex-wrap: wrap; gap: 8px 12px; align-items: start; }
+/* Claimant chips wrap side by side instead of stacking one per row. */
+.candidate-list { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.candidate-row {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-raised);
+}
 .dev-id {
   margin-top: 14px;
   border: 1px dashed #d3c7b4;

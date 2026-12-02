@@ -316,7 +316,7 @@ export function TaskDetail({ id }: { id: string }) {
           {(task.executor_ids ?? []).length === 0 ? (
             <p className="empty">暂无服务者接单</p>
           ) : (
-            <ul className="plain candidate-list">
+            <ul className="candidate-list">
               {(task.executor_ids ?? []).map((userId) => (
                 <li key={userId} className="candidate-row">
                   <WorkerChip userId={userId} />
