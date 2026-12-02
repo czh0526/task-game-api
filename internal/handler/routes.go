@@ -249,6 +249,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/users/:userId/resume-photos/:photoId",
 					Handler: user.GetResumePhotoHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/me/notifications",
+					Handler: user.ListNotificationsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/me/notifications/unread-count",
+					Handler: user.GetNotificationUnreadCountHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/me/notifications/read",
+					Handler: user.MarkNotificationsReadHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithPrefix("/v1"),

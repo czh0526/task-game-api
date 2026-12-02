@@ -53,6 +53,9 @@ export const protocolOperations = [
   "createFriendGroup",
   "updateFriendGroup",
   "deleteFriendGroup",
+  "listNotifications",
+  "getNotificationUnreadCount",
+  "markNotificationsRead",
 ] as const;
 
 export type ProtocolOperation = (typeof protocolOperations)[number];

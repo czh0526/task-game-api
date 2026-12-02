@@ -155,6 +155,16 @@ elif op == "message_text":
     texts = [m.get("text") for m in items]
     if args[0] not in texts:
         fail("missing message %s in %s" % (args[0], texts))
+elif op == "note_types":
+    types = [item.get("type") for item in (doc.get("items") or [])]
+    for want in args:
+        if want not in types:
+            fail("notification types %s missing %s" % (types, want))
+elif op == "note_task_only":
+    task_id = args[0]
+    for item in (doc.get("items") or []):
+        if item.get("task_id") != task_id:
+            fail("notification from another task %s" % item.get("task_id"))
 elif op == "list_has":
     ids = [item.get("id") for item in (doc.get("items") or [])]
     if args[0] not in ids:
@@ -173,6 +183,9 @@ elif op == "code":
 elif op == "eq":
     if str(doc.get(args[0])) != args[1]:
         fail("expected %s=%s got %s" % (args[0], args[1], doc.get(args[0])))
+elif op == "gt":
+    if not isinstance(doc.get(args[0]), (int, float)) or doc[args[0]] <= float(args[1]):
+        fail("expected %s > %s got %s" % (args[0], args[1], doc.get(args[0])))
 elif op == "friend_in":
     uid, where = args[0], args[1]
     def ids(bucket):
@@ -388,6 +401,29 @@ run_basic() {
   check "$RESP_BODY" status active
   check "$RESP_BODY" executors_eq usr_executor
   echo "awarded (active, single executor)"
+
+  # Notification center: the publisher saw both applications, the winner saw
+  # an award, and the losing candidate saw an unselected notice. Records are
+  # keyed by recipient and can be filtered by task.
+  request GET "${BASE}/v1/me/notifications?task_id=${id}&limit=50" key "$PUB_KEY"
+  expect_code 200 "publisher notifications"
+  check "$RESP_BODY" note_types task.applied
+  check "$RESP_BODY" note_task_only "$id"
+  request GET "${BASE}/v1/me/notifications?task_id=${id}&limit=50" key "$EXE_KEY"
+  expect_code 200 "winner notifications"
+  check "$RESP_BODY" note_types task.awarded
+  request GET "${BASE}/v1/me/notifications?task_id=${id}&limit=50" bearer "$second_tok"
+  expect_code 200 "loser notifications"
+  check "$RESP_BODY" note_types task.unselected
+  request GET "${BASE}/v1/me/notifications/unread-count" bearer "$second_tok"
+  expect_code 200 "notification unread count"
+  check "$RESP_BODY" gt unread_count 0
+  request POST "${BASE}/v1/me/notifications/read" bearer "$second_tok" '{"all":true}'
+  expect_code 200 "mark all notifications read"
+  request GET "${BASE}/v1/me/notifications/unread-count" bearer "$second_tok"
+  expect_code 200 "notification unread count after read"
+  check "$RESP_BODY" eq unread_count 0
+  echo "notifications persisted + read"
 
   request POST "${BASE}/v1/tasks/${id}/complete" key "$EXE_KEY" ""
   expect_code 200 "complete"

@@ -30,6 +30,7 @@ export function TaskDetail({ id }: { id: string }) {
   const [chatText, setChatText] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [chatNote, setChatNote] = useState<string | null>(null);
+  const [wasUnselected, setWasUnselected] = useState(false);
 
   // Stream frames carry no task payload; re-read the task so status changes
   // made by the other side show up without a manual refresh.
@@ -72,6 +73,29 @@ export function TaskDetail({ id }: { id: string }) {
       });
     return () => ac.abort();
   }, [client, signedIn, task?.chat_id, task?.updated_at]);
+
+  // The award writes an unselected row for every losing accepter. Check once
+  // per (task, viewer) so a losing viewer sees why they can no longer act.
+  useEffect(() => {
+    const me = settings.userId;
+    if (!client || !signedIn || !me || !task || task.status === "open") {
+      setWasUnselected(false);
+      return;
+    }
+    const ac = new AbortController();
+    const taskId = task.id;
+    client
+      .listNotifications({ task_id: taskId, limit: 20 }, { signal: ac.signal })
+      .then((page) => {
+        if (!ac.signal.aborted) {
+          setWasUnselected(page.items.some((note) => note.type === "task.unselected" && note.user_id === me));
+        }
+      })
+      .catch((err: unknown) => {
+        if (!isAbort(err)) setWasUnselected(false);
+      });
+    return () => ac.abort();
+  }, [client, signedIn, task?.id, task?.status, settings.userId]);
 
   async function run(name: string, fn: () => Promise<Task>) {
     setPending(name);
@@ -154,6 +178,12 @@ export function TaskDetail({ id }: { id: string }) {
             <span className="en">{task.status}</span>
           </div>
           <p className="hero-hint">{viewerHint(task, me)}</p>
+          {wasUnselected ? (
+            <p className="hero-unselected">
+              你接单了这个任务，但发布者已选定其他服务者。
+              <a href={`${href.notifications}?task=${encodeURIComponent(task.id)}`}>查看通知中心</a>
+            </p>
+          ) : null}
           <p className="hero-sub">流程：{nextStep(task.status)}</p>
         </div>
         <div className="hero-identity">

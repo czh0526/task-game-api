@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"taskgame/internal/biz"
+	"taskgame/internal/id"
 	"taskgame/internal/model"
 	"taskgame/internal/notify"
 	"taskgame/internal/store"
@@ -59,6 +60,20 @@ func (e *Engine) AcceptTask(ctx context.Context, userID string, req *types.Accep
 		if err := e.emit(ctx, r, parties(t), model.EventTaskAccepted, map[string]any{"task": dto}); err != nil {
 			return nil, err
 		}
+		// Persist the notification inside fn so an idempotent replay never
+		// writes it twice. Like score events, the record is routed to the
+		// recipient's user shard, which may be a different cell/domain shard
+		// than this task's transaction: that cross-shard write is best effort
+		// and synchronous, NOT atomic with the task. A failure is deliberately
+		// ignored so an auxiliary notification can never roll back the accept.
+		_ = r.Notifications().Insert(ctx, model.NotificationRecord{
+			ID:          id.New("ntf_"),
+			UserID:      t.PublisherID,
+			Type:        notify.SignalTaskApplied,
+			TaskID:      t.ID,
+			ActorUserID: userID,
+			CreatedAt:   now,
+		})
 		applied = dto
 		return dto, nil
 	})

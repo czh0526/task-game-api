@@ -179,6 +179,20 @@ type ScoreEvent struct {
 	CreatedAt      time.Time
 }
 
+// NotificationRecord is a persisted notification-center entry. It stores only
+// ids: the client re-reads the task and the actor over REST so a rename never
+// leaves a stale title or nickname behind. UserID is the recipient and the
+// shard key; ReadAt is nil until the recipient marks it read.
+type NotificationRecord struct {
+	ID          string
+	UserID      string
+	Type        string
+	TaskID      string
+	ActorUserID string
+	ReadAt      *time.Time
+	CreatedAt   time.Time
+}
+
 type Webhook struct {
 	ID        string
 	OwnerID   string

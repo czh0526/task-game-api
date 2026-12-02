@@ -20,6 +20,32 @@ func (s *Store) Deliveries() store.DeliveryRepo { return &routingDeliveryRepo{s}
 func (s *Store) Chats() store.ChatRepo          { return &routingChatRepo{s} }
 func (s *Store) Friends() store.FriendRepo      { return &routingFriendRepo{s} }
 func (s *Store) Idem() store.IdemRepo           { return &routingIdemRepo{s} }
+func (s *Store) Notifications() store.NotificationRepo {
+	return &routingNotificationRepo{s}
+}
+
+// ---------------------------------------------------------- notifications ----
+
+// routingNotificationRepo resolves every call to the cell that owns the
+// recipient's user_id. Notifications are stored with the recipient, just like
+// score events, so full history is one point read.
+type routingNotificationRepo struct{ s *Store }
+
+func (r *routingNotificationRepo) Insert(ctx context.Context, n model.NotificationRecord) error {
+	return r.s.cells[r.s.byKey(ctx, n.UserID, KindUser)].Notifications().Insert(ctx, n)
+}
+
+func (r *routingNotificationRepo) ListByUser(ctx context.Context, userID string, taskID string, limit int, cursor string) ([]model.NotificationRecord, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Notifications().ListByUser(ctx, userID, taskID, limit, cursor)
+}
+
+func (r *routingNotificationRepo) CountUnread(ctx context.Context, userID string) (int, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Notifications().CountUnread(ctx, userID)
+}
+
+func (r *routingNotificationRepo) MarkRead(ctx context.Context, userID string, ids []string, all bool) (int, error) {
+	return r.s.cells[r.s.byKey(ctx, userID, KindUser)].Notifications().MarkRead(ctx, userID, ids, all)
+}
 
 // byKey resolves a read to the cell that owns key. cellForEntity checks the
 // request-level cache first and falls back to searching every cell.

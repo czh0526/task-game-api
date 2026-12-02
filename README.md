@@ -35,7 +35,7 @@ Mint a dev JWT with `make token` (subject defaults to `usr_publisher`).
 - 请求必须带精确的 `Accept: text/event-stream`；go-zero 的 `rest.WithSSE()` 会清掉服务端写超时，超时中间件也会对该请求放行，所以不用改全局 `Timeout`。
 - 连接建立时发 `hello`；带 `Last-Event-ID` 重连时改发 `resync`。两种帧都让前端重新拉一次，覆盖断线期间漏掉的消息；每 15 秒另发 `: ping` 注释帧保活。
 - `POST /chats/{id}/messages` 在事务**提交之后**才广播 `chat.message`（只含 `chat_id` / `message_id` / `sender_id`）。幂等重放不会重复通知。它和 `chat.message.created` webhook 是两条独立链路：webhook 面向第三方 URL 且在事务内入队，SSE 面向当前登录用户的浏览器。
-- 任务流转信号也在事务提交后发出：`task.applied` 推给发布者（有人接单，任务仍为 `open`）、`task.awarded` 推给中选者（任务转 `active`）、`task.unselected` 推给落选者。帧只带 `task_id` 和 `user_id`，详情仍由 `GET /tasks/{id}` 拉取。三种信号都只走浏览器 SSE，**页面关闭期间不排队、不补发**。
+- 任务流转信号也在事务提交后发出：`task.applied` 推给发布者（有人接单，任务仍为 `open`）、`task.awarded` 推给中选者（任务转 `active`）、`task.unselected` 推给落选者。帧只带 `task_id` 和 `user_id`，详情仍由 `GET /tasks/{id}` 拉取。三种信号都只走浏览器 SSE；同名的通知也会持久化到 `notification_records` 表，所以页面关闭期间的事件可在通知中心回看。
 - 前端保留 45 秒兜底轮询，防止信号丢失或流连不上；不可见标签页依旧不发请求。
 - 订阅表本身在进程内存里（`internal/notify`），但默认配置已开启 `Scale.PubSub: redis`：跨进程信号走 Redis 广播，多实例下也能实时推送。Redis 由 `docker compose up -d` 一并启动；未启动时 API 会在启动阶段直接失败（不静默退化成单机）。客户端仍保留 45 秒兜底轮询。反向代理需禁用响应缓冲（服务端已发 `X-Accel-Buffering: no`）。
 
@@ -43,12 +43,12 @@ Mint a dev JWT with `make token` (subject defaults to `usr_publisher`).
 
 只靠 SSE，用户停在首页或任务详情页时仍然看不到新消息。为此前端在 `App.tsx` 挂了两个**全局**消费者，与具体页面无关：
 
-- **未读角标**：`web/src/useUnread.ts` 汇总 `GET /v1/friends` 的 `unread_count`，`TopBar` 上的铃铛在任何页面显示总数（>99 显示 `99+`），点击跳转好友页。SSE 信号、`hello`/`resync`、标已读（同标签事件 + 跨标签 `BroadcastChannel`）、切回可见、45 秒兜底轮询都会触发重算。**口径与好友页一致：只统计好友的一对一会话**，任务会话、群聊、非好友直聊不计入（服务端只在 Friend 上暴露 `unread_count`）。
+- **未读角标**：`web/src/useUnread.ts` 汇总 `GET /v1/friends` 的私信未读与 `GET /v1/me/notifications/unread-count` 的通知未读，`TopBar` 上的铃铛在任何页面显示两类之和（>99 显示 `99+`），点击跳转通知中心。SSE 信号、`hello`/`resync`、标已读（同标签事件 + 跨标签 `BroadcastChannel`）、切回可见、45 秒兜底轮询都会触发重算。私信口径与好友页一致：只统计好友的一对一会话；通知口径为 `notification_records.read_at IS NULL`。
 - **桌面通知**：`web/src/notifications.ts` 直接消费 `chat.message` 信号，因此**非好友的一对一会话也能弹**。只有「别人发的、权限已授予、偏好已开启、且页面不可见或当前不在该会话」时才弹；`hello`/`resync`、自己发的消息、正在看的会话都不弹。通知只写「新消息」，点击后 `window.focus()` 并跳到 `#/chat/{id}`，正文由会话页照常拉取。同一会话用 `tag` 合并，同一 `message_id` 去重。
 - **任务桌面通知**：同一个全局消费者还监听 `task.applied`（发布者：有人接单）、`task.awarded`（中选者：你被选定）、`task.unselected`（落选者：未被选定）。通知只写事件文案，点击跳到 `#/tasks/{id}`，详情由任务详情页照常拉取；同一任务用 `tag` 合并。同样需要通知权限与偏好开启，且只在页面可见的 SSE 连接上送达。
 - 权限申请必须在用户手势里：顶栏账号菜单或「用户信息」页的开关按钮调用 `Notification.requestPermission()`，偏好存在 `localStorage`（`taskgame.web.desktopNotifications`）。浏览器拒绝或不支持时，角标仍然可用。
-- 展示层是纯前端，**没有新增后端接口或协议字段**，`api/openapi.yaml` 与 SDK 不变（SSE 信号通道与桌面通知都不属于对外 JSON 协议）。
-- 边界：页面完全关闭后收不到通知（那需要 Web Push / Service Worker + VAPID）；当前实现不弹浏览器窗口内的 toast，也不做声音提示。任务通知同样只有 SSE：没有 Web Push、没有站内通知中心，离线期间的事件不会补发。
+- **通知中心**：`GET /v1/me/notifications`（支持 `task_id` 过滤与游标分页）、`GET /v1/me/notifications/unread-count`、`POST /v1/me/notifications/read` 三个端点与 SDK 方法已在 `api/openapi.yaml` 中定义。通知只存 `type`、`task_id`、`actor_user_id`、`read_at`、`created_at`，标题与昵称由客户端按 id 回查。按收件人 `user_id` 分片，与 `score_events` 同域；写入与接单/选定同一业务事务，跨分片为 best-effort（与积分一致，不回滚业务）。
+- 边界：桌面通知需要浏览器打开且已授权（没有 Web Push / Service Worker + VAPID）；当前不弹页面内 toast、不做声音提示。但三类任务事件已落库，可在通知中心回看：即使错过 SSE 帧，打开页面后也能看到未读记录；跨分片写入是 best-effort，极端情况下可能丢失单条记录，SSE + 轮询用于刷新兜底。
 
 ## 水平三库单元化（默认，方案 A）
 

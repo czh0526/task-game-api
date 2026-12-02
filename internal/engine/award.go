@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"taskgame/internal/biz"
+	"taskgame/internal/id"
 	"taskgame/internal/model"
 	"taskgame/internal/notify"
 	"taskgame/internal/store"
@@ -62,6 +63,31 @@ func (e *Engine) AwardTask(ctx context.Context, userID string, req *types.AwardT
 		}
 		if err := e.emit(ctx, r, parties(t), model.EventTaskAwarded, map[string]any{"task": dto}); err != nil {
 			return nil, err
+		}
+		// Persist notifications inside fn so an idempotent replay never writes
+		// them twice. Winners and losers are routed to their own user shards,
+		// which may differ from this task's transaction shard; like score
+		// events those writes are best effort and synchronous, not atomic with
+		// the award. Failures are ignored so an auxiliary notification can
+		// never roll back the award itself.
+		now := e.now()
+		_ = r.Notifications().Insert(ctx, model.NotificationRecord{
+			ID:          id.New("ntf_"),
+			UserID:      req.UserId,
+			Type:        notify.SignalTaskAwarded,
+			TaskID:      t.ID,
+			ActorUserID: userID,
+			CreatedAt:   now,
+		})
+		for _, uid := range losers {
+			_ = r.Notifications().Insert(ctx, model.NotificationRecord{
+				ID:          id.New("ntf_"),
+				UserID:      uid,
+				Type:        notify.SignalTaskUnselected,
+				TaskID:      t.ID,
+				ActorUserID: userID,
+				CreatedAt:   now,
+			})
 		}
 		awarded = dto
 		return dto, nil

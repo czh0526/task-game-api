@@ -259,6 +259,86 @@ func TestShardTablesOnUpgradedSchema(t *testing.T) {
 	}
 }
 
+// TestNotificationTableOnUpgradedSchema reproduces a database stamped at
+// schema version 1 before notification_records existed. Re-opening it must
+// run ensureNotificationTable, otherwise the notification endpoints fail at
+// startup on an already-migrated installation.
+func TestNotificationTableOnUpgradedSchema(t *testing.T) {
+	base := os.Getenv("TASKGAME_MYSQL_DSN")
+	if base == "" {
+		if os.Getenv("TASKGAME_MYSQL_REQUIRED") == "1" {
+			t.Fatal("TASKGAME_MYSQL_DSN is required")
+		}
+		t.Skip("TASKGAME_MYSQL_DSN not set")
+	}
+	cfg, err := mysqldriver.ParseDSN(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminCfg := *cfg
+	adminCfg.DBName = "mysql"
+	admin, err := sql.Open("mysql", adminCfg.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		t.Fatal(err)
+	}
+	name := "tg_ntf_upgrade_" + hex.EncodeToString(raw[:])
+	if _, err := admin.Exec("CREATE DATABASE `" + name + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = admin.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = admin.Exec("DROP DATABASE IF EXISTS `" + name + "`")
+		_ = admin.Close()
+	})
+	dbCfg := *cfg
+	dbCfg.DBName = name
+	dsn := dbCfg.FormatDSN()
+
+	st, err := Open(dsn, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the old version-1 database: drop the table that was appended
+	// to schema.sql after the version stamp was written.
+	if _, err := admin.Exec("DROP TABLE `" + name + "`.`notification_records`"); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := Open(dsn, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	var n int
+	if err := admin.QueryRow(`
+		SELECT COUNT(*) FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'notification_records'`, name).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("upgraded database has %d notification_records tables, want 1", n)
+	}
+	// The repaired table must be usable, not just present.
+	now := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	if err := upgraded.Notifications().Insert(ctx, model.NotificationRecord{
+		ID: "ntf_upgraded", UserID: "usr_publisher", Type: "task.applied",
+		TaskID: "tsk_1", ActorUserID: "usr_executor", CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert into repaired table: %v", err)
+	}
+	count, err := upgraded.Notifications().CountUnread(ctx, "usr_publisher")
+	if err != nil || count != 1 {
+		t.Fatalf("unread from repaired table %d %v", count, err)
+	}
+}
+
 // TestSchemaScriptSplitting guards against semicolons inside -- comments: they
 // must not split a CREATE TABLE into two invalid statements. This runs without
 // a MySQL server, so it catches the regression in CI even when isolated MySQL
@@ -272,7 +352,7 @@ func TestSchemaScriptSplitting(t *testing.T) {
 	if len(stmts) == 0 {
 		t.Fatal("schema script produced no statements")
 	}
-	var deliveries string
+	var deliveries, notifications string
 	for _, stmt := range stmts {
 		lower := strings.ToLower(stmt)
 		if strings.HasPrefix(lower, "payload keeps") {
@@ -281,6 +361,9 @@ func TestSchemaScriptSplitting(t *testing.T) {
 		if strings.Contains(stmt, "CREATE TABLE IF NOT EXISTS webhook_deliveries") {
 			deliveries = stmt
 		}
+		if strings.Contains(stmt, "CREATE TABLE IF NOT EXISTS notification_records") {
+			notifications = stmt
+		}
 	}
 	if deliveries == "" {
 		t.Fatal("webhook_deliveries CREATE TABLE statement is missing")
@@ -288,6 +371,14 @@ func TestSchemaScriptSplitting(t *testing.T) {
 	for _, want := range []string{"body_ref VARCHAR(128)", "PRIMARY KEY (id)", "ENGINE=InnoDB"} {
 		if !strings.Contains(deliveries, want) {
 			t.Fatalf("webhook_deliveries statement lost %q after comment splitting:\n%s", want, deliveries)
+		}
+	}
+	if notifications == "" {
+		t.Fatal("notification_records CREATE TABLE statement is missing")
+	}
+	for _, want := range []string{"user_id VARCHAR(128)", "read_at VARCHAR(40)", "PRIMARY KEY (id)", "KEY idx_notification_records_user"} {
+		if !strings.Contains(notifications, want) {
+			t.Fatalf("notification_records statement lost %q after comment splitting:\n%s", want, notifications)
 		}
 	}
 }

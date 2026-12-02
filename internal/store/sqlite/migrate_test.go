@@ -233,3 +233,72 @@ func TestOpenMigratesOldWebhookDeliveries(t *testing.T) {
 		t.Fatalf("delivery columns after open: %+v", cols)
 	}
 }
+
+// TestOpenAddsNotificationRecordsToOldSchema reproduces a database created
+// before the notification center existed. SQLite re-runs its whole schema on
+// Open, so the table (and its index) must appear without a version bump and be
+// immediately usable through the notification repository.
+func TestOpenAddsNotificationRecordsToOldSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old-notifications.db")
+	raw, err := sql.Open("sqlite", "file:"+path+"?mode=rwc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`CREATE TABLE users (
+		id TEXT PRIMARY KEY,
+		integrity INTEGER NOT NULL,
+		ability INTEGER NOT NULL,
+		created_at TEXT NOT NULL
+	)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before int
+	if err := raw.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'notification_records'`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if before != 0 {
+		t.Fatalf("old schema already has notification_records (%d)", before)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := Open("file:"+path+"?mode=rwc", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	now := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	note := model.NotificationRecord{
+		ID: "ntf_migrated", UserID: "usr_publisher", Type: "task.applied",
+		TaskID: "tsk_1", ActorUserID: "usr_executor", CreatedAt: now,
+	}
+	if err := st.Notifications().Insert(ctx, note); err != nil {
+		t.Fatalf("insert into migrated table: %v", err)
+	}
+	rows, err := st.Notifications().ListByUser(ctx, "usr_publisher", "", 10, "")
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("list from migrated table: %+v %v", rows, err)
+	}
+	if rows[0].ID != note.ID || rows[0].Type != note.Type || rows[0].ReadAt != nil {
+		t.Fatalf("migrated row %+v", rows[0])
+	}
+	unread, err := st.Notifications().CountUnread(ctx, "usr_publisher")
+	if err != nil || unread != 1 {
+		t.Fatalf("unread after migrate %d %v", unread, err)
+	}
+	marked, err := st.Notifications().MarkRead(ctx, "usr_publisher", []string{note.ID}, false)
+	if err != nil || marked != 1 {
+		t.Fatalf("mark read after migrate %d %v", marked, err)
+	}
+	again, err := st.Notifications().MarkRead(ctx, "usr_publisher", []string{note.ID}, false)
+	if err != nil || again != 0 {
+		t.Fatalf("mark read twice %d %v", again, err)
+	}
+	unread, err = st.Notifications().CountUnread(ctx, "usr_publisher")
+	if err != nil || unread != 0 {
+		t.Fatalf("unread after mark %d %v", unread, err)
+	}
+}

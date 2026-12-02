@@ -519,3 +519,40 @@ type VerifyResumeEntryReq struct {
 	UserId  string `path:"userId" json:"-"`
 	EntryId string `path:"entryId" json:"-"`
 }
+
+// Notification center. Entries carry ids only; the client re-reads the task
+// and the actor so a rename never leaves a stale title behind.
+type NotificationRecord struct {
+	Id          string  `json:"id"`
+	UserId      string  `json:"user_id"`
+	Type        string  `json:"type"`
+	TaskId      string  `json:"task_id"`
+	ActorUserId string  `json:"actor_user_id"`
+	ReadAt      *string `json:"read_at,optional"`
+	CreatedAt   string  `json:"created_at"`
+}
+
+type NotificationList struct {
+	Items      []NotificationRecord `json:"items"`
+	NextCursor *string              `json:"next_cursor,optional"`
+}
+
+type NotificationUnreadCount struct {
+	UnreadCount int `json:"unread_count"`
+}
+
+type ListNotificationsReq struct {
+	Limit  int64  `form:"limit,optional"`
+	Cursor string `form:"cursor,optional"`
+	TaskId string `form:"task_id,optional"`
+}
+
+type MarkNotificationsReadReq struct {
+	IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
+	Ids            []string `json:"ids,optional"`
+	All            bool     `json:"all,optional"`
+}
+
+type MarkNotificationsReadResp struct {
+	ReadCount int `json:"read_count"`
+}

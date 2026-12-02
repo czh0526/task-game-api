@@ -52,6 +52,21 @@ test("sumUnread tolerates missing lists and bad values", () => {
   );
 });
 
+test("top-bar badge combines direct-chat and notification unread counts", () => {
+  // useUnread composes the two pure helpers this way: sumUnread(friends) for
+  // private messages plus the sanitized notification unread count. A failed
+  // notification read contributes zero without dropping the chat count.
+  const dm = sumUnread({
+    groups: [{ friends: [{ unread_count: 2 }] }],
+    ungrouped: [{ unread_count: 3 }, { unread_count: -1 }, {}],
+  });
+  assert.equal(dm, 5);
+  assert.equal(dm + 4, 9);
+  assert.equal(badgeLabel(dm + 4), "9");
+  assert.equal(badgeLabel(dm + 0), "5");
+  assert.equal(badgeLabel(dm + 200), "99+");
+});
+
 test("badgeLabel hides zero and caps at 99+", () => {
   assert.equal(badgeLabel(0), null);
   assert.equal(badgeLabel(-4), null);

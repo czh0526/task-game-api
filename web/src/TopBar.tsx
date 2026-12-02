@@ -38,7 +38,7 @@ export function TopBar({
 }: {
   route: Route;
   health: "checking" | "ok" | "down";
-  /** Global unread direct-chat count, shown on every page. */
+  /** Global unread count: direct-chat messages plus notification-center rows. */
   unreadTotal: number;
 }) {
   const { client, settings, setSettings } = useApp();
@@ -278,9 +278,9 @@ export function TopBar({
           {signedIn ? (
             <a
               className="topbar-bell"
-              href={href.friends}
-              title={badge ? `${unreadTotal} 条未读消息 · ${notifyState}` : `暂无未读消息 · ${notifyState}`}
-              aria-label={badge ? `消息，${unreadTotal} 条未读` : "消息，暂无未读"}
+              href={href.notifications}
+              title={badge ? `${unreadTotal} 条未读（私信与通知）· ${notifyState}` : `暂无未读（私信与通知）· ${notifyState}`}
+              aria-label={badge ? `通知中心，${unreadTotal} 条未读（私信与通知）` : "通知中心，暂无未读"}
             >
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />

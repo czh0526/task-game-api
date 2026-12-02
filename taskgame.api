@@ -423,6 +423,37 @@ type (
 		IdempotencyKey string  `header:"Idempotency-Key,optional" json:"-"`
 		GroupId        *string `json:"group_id,optional"`
 	}
+	// Notification center. Entries carry ids only; the client re-reads the
+	// task and the actor so a rename never leaves a stale title behind.
+	NotificationRecord {
+		Id          string  `json:"id"`
+		UserId      string  `json:"user_id"`
+		Type        string  `json:"type"`
+		TaskId      string  `json:"task_id"`
+		ActorUserId string  `json:"actor_user_id"`
+		ReadAt      *string `json:"read_at,optional"`
+		CreatedAt   string  `json:"created_at"`
+	}
+	NotificationList {
+		Items      []NotificationRecord `json:"items"`
+		NextCursor *string              `json:"next_cursor,optional"`
+	}
+	NotificationUnreadCount {
+		UnreadCount int `json:"unread_count"`
+	}
+	ListNotificationsReq {
+		Limit  int64  `form:"limit,optional"`
+		Cursor string `form:"cursor,optional"`
+		TaskId string `form:"task_id,optional"`
+	}
+	MarkNotificationsReadReq {
+		IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
+		Ids            []string `json:"ids,optional"`
+		All            bool     `json:"all,optional"`
+	}
+	MarkNotificationsReadResp {
+		ReadCount int `json:"read_count"`
+	}
 )
 
 @server (
@@ -580,6 +611,15 @@ service taskgame {
 
 	@handler getResumePhoto
 	get /users/:userId/resume-photos/:photoId (GetResumePhotoReq) returns (ResumePhoto)
+
+	@handler listNotifications
+	get /me/notifications (ListNotificationsReq) returns (NotificationList)
+
+	@handler getNotificationUnreadCount
+	get /me/notifications/unread-count returns (NotificationUnreadCount)
+
+	@handler markNotificationsRead
+	post /me/notifications/read (MarkNotificationsReadReq) returns (MarkNotificationsReadResp)
 }
 
 @server (

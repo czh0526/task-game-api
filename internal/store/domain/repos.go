@@ -16,6 +16,9 @@ func (s *Store) Deliveries() store.DeliveryRepo { return (&Repos{s: s}).Deliveri
 func (s *Store) Chats() store.ChatRepo          { return (&Repos{s: s}).Chats() }
 func (s *Store) Friends() store.FriendRepo      { return (&Repos{s: s}).Friends() }
 func (s *Store) Idem() store.IdemRepo           { return (&Repos{s: s}).Idem() }
+func (s *Store) Notifications() store.NotificationRepo {
+	return (&Repos{s: s}).Notifications()
+}
 
 // Repos is the domain-routing implementation of store.Repos. Each accessor
 // returns a thin wrapper; the physical store is chosen per method call from
@@ -32,6 +35,9 @@ func (r *Repos) Deliveries() store.DeliveryRepo { return &deliveryRepo{r.s} }
 func (r *Repos) Chats() store.ChatRepo          { return &chatRepo{r.s} }
 func (r *Repos) Friends() store.FriendRepo      { return &friendRepo{r.s} }
 func (r *Repos) Idem() store.IdemRepo           { return &idemRepo{r.s} }
+func (r *Repos) Notifications() store.NotificationRepo {
+	return &notificationRepo{r.s}
+}
 
 func (s *Store) userRepos(ctx context.Context, id string, create bool) (store.Repos, error) {
 	return s.pick(ctx, plane.DomainUser, id, create)

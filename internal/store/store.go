@@ -49,6 +49,7 @@ type Repos interface {
 	Chats() ChatRepo
 	Friends() FriendRepo
 	Idem() IdemRepo
+	Notifications() NotificationRepo
 }
 
 type UserRepo interface {
@@ -193,4 +194,22 @@ type IdemRepo interface {
 	// Use it inside the transaction that may insert the same key.
 	GetLocked(ctx context.Context, userID, method, path, key string) (*model.IdemRecord, error)
 	Put(ctx context.Context, rec model.IdemRecord) error
+}
+
+// NotificationRepo stores per-recipient notification records. Every method is
+// keyed by the recipient's user_id, which is also the shard key, so a user's
+// whole notification history lives in one shard.
+type NotificationRepo interface {
+	Insert(ctx context.Context, n model.NotificationRecord) error
+	// ListByUser returns at most limit rows newest first. An empty taskID means
+	// every task; cursor is an opaque "created_at|id" pair from the previous
+	// page (empty means the first page).
+	ListByUser(ctx context.Context, userID string, taskID string, limit int, cursor string) ([]model.NotificationRecord, error)
+	// CountUnread counts rows whose read_at is NULL for this recipient.
+	CountUnread(ctx context.Context, userID string) (int, error)
+	// MarkRead stamps read_at on the recipient's rows named by ids, or on all
+	// of their unread rows when all is true. It returns how many rows it
+	// actually changed. The user_id predicate is what keeps one recipient
+	// from changing another recipient's read state.
+	MarkRead(ctx context.Context, userID string, ids []string, all bool) (int, error)
 }

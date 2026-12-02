@@ -11,10 +11,15 @@ import type {
   AuthSession,
   HealthStatus,
   ListMessagesQuery,
+  ListNotificationsQuery,
   ListTasksQuery,
+  MarkNotificationsReadReq,
+  MarkNotificationsReadResp,
   Message,
   MessageCreate,
   MessageList,
+  NotificationList,
+  NotificationUnreadCount,
   Task,
   TaskCreate,
   AwardTaskBody,
@@ -169,6 +174,47 @@ export class TaskGameClient {
    */
   putMeAvatar(body: AvatarUpload, options?: CallOptions): Promise<AvatarSummary> {
     return this.send("PUT", `${this.apiBase}/me/avatar`, options, body, true, "forbidden");
+  }
+
+  /**
+   * `GET /v1/me/notifications`. Newest first; pass `task_id` to check whether
+   * this user was unselected for one task. Entries carry ids only.
+   */
+  listNotifications(query?: ListNotificationsQuery, options?: CallOptions): Promise<NotificationList> {
+    if (query?.limit !== undefined) {
+      if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > 100) {
+        throw new TypeError("limit must be an integer from 1 to 100");
+      }
+    }
+    const params = new URLSearchParams();
+    if (query?.limit !== undefined) params.set("limit", String(query.limit));
+    if (query?.cursor !== undefined) params.set("cursor", query.cursor);
+    if (query?.task_id !== undefined) params.set("task_id", query.task_id);
+    const qs = params.toString();
+    return this.send(
+      "GET",
+      `${this.apiBase}/me/notifications${qs ? `?${qs}` : ""}`,
+      options,
+      undefined,
+      false,
+      "forbidden",
+    );
+  }
+
+  /** `GET /v1/me/notifications/unread-count`. */
+  getNotificationUnreadCount(options?: CallOptions): Promise<NotificationUnreadCount> {
+    return this.send("GET", `${this.apiBase}/me/notifications/unread-count`, options, undefined, false, "forbidden");
+  }
+
+  /**
+   * `POST /v1/me/notifications/read`. Supply exactly one of `ids` or `all`.
+   * A repeated Idempotency-Key replays the first response.
+   */
+  markNotificationsRead(
+    body: MarkNotificationsReadReq,
+    options?: CallOptions,
+  ): Promise<MarkNotificationsReadResp> {
+    return this.send("POST", `${this.apiBase}/me/notifications/read`, options, body, true, "header");
   }
 
   /**

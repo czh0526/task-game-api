@@ -128,6 +128,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := ensureShardTables(ctx, conn); err != nil {
 		return err
 	}
+	// notification_records was appended after version 1 was stamped, so an
+	// already-migrated database must gain it explicitly on startup.
+	if err := ensureNotificationTable(ctx, conn); err != nil {
+		return err
+	}
 	return ensureResume(ctx, conn)
 }
 
@@ -184,6 +189,25 @@ CREATE TABLE IF NOT EXISTS message_outbox (
     projected TINYINT NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     KEY idx_outbox_projected (projected)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
+	return execScript(ctx, conn, ddl)
+}
+
+// ensureNotificationTable adds the notification-center table to databases that
+// were stamped with schema version 1 before notifications existed. SQLite
+// re-runs its whole schema on every Open and needs no equivalent repair.
+func ensureNotificationTable(ctx context.Context, conn *sql.Conn) error {
+	const ddl = `
+CREATE TABLE IF NOT EXISTS notification_records (
+    id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(128) NOT NULL,
+    type VARCHAR(32) NOT NULL,
+    task_id VARCHAR(64) NOT NULL,
+    actor_user_id VARCHAR(128) NOT NULL,
+    read_at VARCHAR(40) NULL,
+    created_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_notification_records_user (user_id, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
 	return execScript(ctx, conn, ddl)
 }

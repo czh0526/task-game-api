@@ -174,6 +174,21 @@ CREATE TABLE IF NOT EXISTS score_events (
 
 CREATE INDEX IF NOT EXISTS idx_score_events_user ON score_events (user_id, created_at, id);
 
+-- Notification center entries. Recipient (user_id) is the shard key, and entries
+-- carry ids only so the client can re-read the task and actor by id. read_at
+-- is NULL until the recipient marks the entry read.
+CREATE TABLE IF NOT EXISTS notification_records (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    actor_user_id TEXT NOT NULL,
+    read_at TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_records_user ON notification_records (user_id, created_at DESC, id DESC);
+
 -- Friendships are mutual and stored once per pair (user_low < user_high).
 -- friend_requests.pair_low / pair_high use the same order so only one pending
 -- request can exist for a pair. Accepted, declined, and cancelled rows stay

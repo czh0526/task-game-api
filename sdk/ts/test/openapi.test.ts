@@ -24,8 +24,11 @@ describe("OpenAPI parity", () => {
 
   it("covers every operationId and no extra protocol method", () => {
     const ids = [...yaml.matchAll(/operationId:\s*([A-Za-z0-9_]+)/g)].map((match) => match[1]);
-    assert.equal(ids.length, 50);
+    assert.equal(ids.length, 53);
     assert.ok(ids.includes("awardTask"), "awardTask operationId must be published");
+    for (const name of ["listNotifications", "getNotificationUnreadCount", "markNotificationsRead"]) {
+      assert.ok(ids.includes(name), `${name} operationId must be published`);
+    }
     assert.deepEqual([...ids].sort(), [...protocolOperations].sort());
     const client = new TaskGameClient({ baseUrl: "http://127.0.0.1:8891", auth: apiKey("k") });
     for (const name of protocolOperations) {
@@ -54,6 +57,9 @@ describe("OpenAPI parity", () => {
       "/login",
       "/me",
       "/me/avatar",
+      "/me/notifications",
+      "/me/notifications/read",
+      "/me/notifications/unread-count",
       "/me/profile",
       "/me/resume",
       "/me/resume-photos",

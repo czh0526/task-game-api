@@ -436,6 +436,76 @@ describe("protocol calls", () => {
     assert.throws(() => client.listTasks({ limit: 0 }), TypeError);
     assert.throws(() => client.getTask(""), TypeError);
   });
+
+  it("sends the three notification-center calls with their URLs, queries and bodies", async () => {
+    const calls: Captured[] = [];
+    const client = new TaskGameClient({
+      baseUrl: "http://127.0.0.1:8891",
+      auth: apiKey("dev-publisher-key"),
+      fetch: (url, init) => {
+        calls.push({ url, method: init.method, headers: init.headers, body: init.body });
+        if (url.includes("/unread-count")) return Promise.resolve(jsonResponse(200, { unread_count: 3 }));
+        if (init.method === "POST") return Promise.resolve(jsonResponse(200, { read_count: 2 }));
+        return Promise.resolve(
+          jsonResponse(200, {
+            items: [
+              {
+                id: "ntf_1",
+                user_id: "usr_publisher",
+                type: "task.applied",
+                task_id: "tsk_1",
+                actor_user_id: "usr_a",
+                created_at: "2026-12-02T00:00:00.000000000Z",
+              },
+            ],
+            next_cursor: "2026-12-02T00:00:00.000000000Z|ntf_1",
+          }),
+        );
+      },
+    });
+
+    // GET /v1/me/notifications with every query parameter, URL-encoded.
+    const page = await client.listNotifications({
+      limit: 10,
+      cursor: "2026-12-01T00:00:00.000000000Z|ntf_0",
+      task_id: "tsk 1",
+    });
+    assert.equal(page.items[0]?.type, "task.applied");
+    assert.equal(page.next_cursor, "2026-12-02T00:00:00.000000000Z|ntf_1");
+    const listUrl = new URL(calls[0]?.url ?? "");
+    assert.equal(listUrl.pathname, "/v1/me/notifications");
+    assert.equal(listUrl.searchParams.get("limit"), "10");
+    assert.equal(listUrl.searchParams.get("cursor"), "2026-12-01T00:00:00.000000000Z|ntf_0");
+    assert.equal(listUrl.searchParams.get("task_id"), "tsk 1");
+    assert.equal(calls[0]?.method, "GET");
+    assert.equal(calls[0]?.body, undefined);
+    assert.equal(calls[0]?.headers["X-Api-Key"], "dev-publisher-key");
+    assert.equal(calls[0]?.headers.Authorization, undefined);
+    assert.equal(calls[0]?.headers["Idempotency-Key"], undefined);
+    await assert.rejects(() => client.listNotifications(undefined, { idempotencyKey: "no" }), TypeError);
+    assert.throws(() => client.listNotifications({ limit: 101 }), TypeError);
+
+    // GET /v1/me/notifications/unread-count.
+    const count = await client.getNotificationUnreadCount();
+    assert.equal(count.unread_count, 3);
+    assert.equal(calls[1]?.url, "http://127.0.0.1:8891/v1/me/notifications/unread-count");
+    assert.equal(calls[1]?.method, "GET");
+    assert.equal(calls[1]?.headers["X-Api-Key"], "dev-publisher-key");
+    await assert.rejects(() => client.getNotificationUnreadCount({ idempotencyKey: "no" }), TypeError);
+
+    // POST /v1/me/notifications/read by ids, then by all, with a key only on
+    // the first call.
+    const marked = await client.markNotificationsRead({ ids: ["ntf_1"] }, { idempotencyKey: "read-1" });
+    assert.equal(marked.read_count, 2);
+    assert.equal(calls[2]?.method, "POST");
+    assert.equal(calls[2]?.url, "http://127.0.0.1:8891/v1/me/notifications/read");
+    assert.equal(calls[2]?.headers["Idempotency-Key"], "read-1");
+    assert.equal(calls[2]?.headers["Content-Type"], "application/json");
+    assert.deepEqual(JSON.parse(calls[2]?.body ?? ""), { ids: ["ntf_1"] });
+    await client.markNotificationsRead({ all: true });
+    assert.deepEqual(JSON.parse(calls[3]?.body ?? ""), { all: true });
+    assert.equal(calls[3]?.headers["Idempotency-Key"], undefined);
+  });
 });
 
 describe("typed errors", () => {

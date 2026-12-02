@@ -38,6 +38,9 @@ func (o *overlayRepos) Friends() store.FriendRepo {
 	return &overlayFriendRepo{s: o.s, inner: o.inner.Friends(), cell: o.cell}
 }
 func (o *overlayRepos) Idem() store.IdemRepo { return o.inner.Idem() }
+func (o *overlayRepos) Notifications() store.NotificationRepo {
+	return &overlayNotificationRepo{s: o.s, inner: o.inner.Notifications(), cell: o.cell}
+}
 
 // overlayUserRepo routes reads to the cell that owns the user id, while all
 // writes remain in the surrounding transaction's cell.
@@ -303,4 +306,38 @@ func (r *overlayWebhookRepo) ListByOwners(ctx context.Context, ownerIDs []string
 		out = append(out, part...)
 	}
 	return out, nil
+}
+
+// overlayNotificationRepo routes by the recipient's user_id exactly the way
+// overlayUserRepo routes score events. A recipient in the transaction's own
+// cell is written through the transaction connection (SQLite has one
+// connection per database); a recipient in another cell is a best-effort,
+// synchronous point write through the Store, outside this transaction.
+type overlayNotificationRepo struct {
+	s     *Store
+	inner store.NotificationRepo
+	cell  int
+}
+
+func (r *overlayNotificationRepo) repoFor(ctx context.Context, userID string) store.NotificationRepo {
+	if r.s.byKey(ctx, userID, KindUser) == r.cell {
+		return r.inner
+	}
+	return r.s.Notifications()
+}
+
+func (r *overlayNotificationRepo) Insert(ctx context.Context, n model.NotificationRecord) error {
+	return r.repoFor(ctx, n.UserID).Insert(ctx, n)
+}
+
+func (r *overlayNotificationRepo) ListByUser(ctx context.Context, userID string, taskID string, limit int, cursor string) ([]model.NotificationRecord, error) {
+	return r.repoFor(ctx, userID).ListByUser(ctx, userID, taskID, limit, cursor)
+}
+
+func (r *overlayNotificationRepo) CountUnread(ctx context.Context, userID string) (int, error) {
+	return r.repoFor(ctx, userID).CountUnread(ctx, userID)
+}
+
+func (r *overlayNotificationRepo) MarkRead(ctx context.Context, userID string, ids []string, all bool) (int, error) {
+	return r.repoFor(ctx, userID).MarkRead(ctx, userID, ids, all)
 }

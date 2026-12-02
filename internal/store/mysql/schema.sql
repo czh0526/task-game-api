@@ -160,6 +160,18 @@ CREATE TABLE IF NOT EXISTS score_events (
     KEY idx_score_events_user (user_id, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS notification_records (
+    id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(128) NOT NULL,
+    type VARCHAR(32) NOT NULL,
+    task_id VARCHAR(64) NOT NULL,
+    actor_user_id VARCHAR(128) NOT NULL,
+    read_at VARCHAR(40) NULL,
+    created_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_notification_records_user (user_id, created_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS friend_requests (
     id VARCHAR(64) NOT NULL,
     from_user_id VARCHAR(128) NOT NULL,

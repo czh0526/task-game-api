@@ -25,6 +25,12 @@ var UserSpec = EntitySpec{
 			Where: "user_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
 		},
 		{
+			Name: "notification_records", Columns: []string{
+				"id", "user_id", "type", "task_id", "actor_user_id", "read_at", "created_at",
+			},
+			Where: "user_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
+		},
+		{
 			Name: "friend_requests", Columns: []string{
 				"id", "from_user_id", "to_user_id", "pair_low", "pair_high",
 				"status", "created_at", "updated_at",

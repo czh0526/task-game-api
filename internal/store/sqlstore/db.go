@@ -92,6 +92,9 @@ func (d *DB) Chats() store.ChatRepo {
 }
 func (d *DB) Friends() store.FriendRepo { return &friendRepo{q: d.db, d: d.dialect} }
 func (d *DB) Idem() store.IdemRepo      { return &idemRepo{q: d.db, d: d.dialect} }
+func (d *DB) Notifications() store.NotificationRepo {
+	return &notificationRepo{q: d.db}
+}
 
 func (d *DB) InTx(ctx context.Context, fn func(ctx context.Context, r store.Repos) error) error {
 	var err error
@@ -183,3 +186,6 @@ func (t *txRepos) Chats() store.ChatRepo {
 }
 func (t *txRepos) Friends() store.FriendRepo { return &friendRepo{q: t.q, d: t.d} }
 func (t *txRepos) Idem() store.IdemRepo      { return &idemRepo{q: t.q, d: t.d} }
+func (t *txRepos) Notifications() store.NotificationRepo {
+	return &notificationRepo{q: t.q}
+}

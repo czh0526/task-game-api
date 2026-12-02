@@ -13,6 +13,7 @@ export type Route =
   | { name: "scores" }
   | { name: "conversation"; id: string }
   | { name: "friends" }
+  | { name: "notifications" }
   | { name: "settings" }
   | { name: "profile" }
   | { name: "worker"; id: string };
@@ -39,6 +40,7 @@ export const href = {
   scores: "#/scores",
   conversation: (id: string) => `#/chat/${encodeURIComponent(id)}`,
   friends: "#/friends",
+  notifications: "#/notifications",
   settings: "#/settings",
   profile: "#/profile",
   worker: (id: string) => `#/users/${encodeURIComponent(id)}`,
@@ -71,6 +73,7 @@ export function parseRoute(hash: string): Route {
   if (head === "scores") return { name: "scores" };
   if (head === "chat" && parts[1]) return { name: "conversation", id: safeDecode(parts[1]) };
   if (head === "friends") return { name: "friends" };
+  if (head === "notifications") return { name: "notifications" };
   if (head === "settings") return { name: "settings" };
   if (head === "profile") return { name: "profile" };
   if (head === "users" && parts[1]) return { name: "worker", id: safeDecode(parts[1]) };
@@ -93,6 +96,7 @@ export function isProtectedRoute(route: Route): boolean {
     route.name === "scores" ||
     route.name === "conversation" ||
     route.name === "friends" ||
+    route.name === "notifications" ||
     route.name === "settings" ||
     route.name === "profile"
   );

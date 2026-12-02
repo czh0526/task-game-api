@@ -27,6 +27,7 @@ tags:
   - name: Chats
   - name: Users
   - name: Friends
+  - name: Notifications
 paths:
   /register:
     post:
@@ -898,6 +899,73 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserScores'
+  /me/notifications:
+    get:
+      tags: [Notifications]
+      summary: List the signed-in user's notifications
+      operationId: listNotifications
+      description: |
+        Newest first (created_at DESC, id DESC). Entries carry ids only: the
+        client re-reads the task and the actor by id. Pass task_id to check
+        whether this user was unselected for one task.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque created_at|id cursor from the previous page.
+          schema: { type: string }
+        - name: task_id
+          in: query
+          required: false
+          description: Only notifications for this task.
+          schema: { type: string }
+      responses:
+        '200':
+          description: A page of notifications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationList'
+  /me/notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: Count the signed-in user's unread notifications
+      operationId: getNotificationUnreadCount
+      responses:
+        '200':
+          description: Unread count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationUnreadCount'
+  /me/notifications/read:
+    post:
+      tags: [Notifications]
+      summary: Mark the signed-in user's notifications as read
+      operationId: markNotificationsRead
+      description: |
+        Supply exactly one of ids or all. Only the caller's own unread rows
+        are changed; an id belonging to another user is ignored. An optional
+        Idempotency-Key makes a retry return the first response.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkNotificationsReadReq'
+      responses:
+        '200':
+          description: Number of rows newly marked read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkNotificationsReadResp'
   /me/avatar:
     put:
       tags: [Users]
@@ -2079,3 +2147,50 @@ components:
           description: |
             A group id the caller owns. null, or omitting the field, moves the friend to the ungrouped bucket.
             An empty string is 400. A group the caller does not own is 404. A user who is not a friend is 404.
+    NotificationRecord:
+      type: object
+      description: |
+        One notification-center entry. It carries ids only: type is one of
+        task.applied, task.awarded, task.unselected. The client re-reads the
+        task and the actor by id. read_at is null until marked read.
+      required: [id, user_id, type, task_id, actor_user_id, created_at]
+      properties:
+        id: { type: string }
+        user_id: { type: string, description: Recipient of the notification. }
+        type:
+          type: string
+          enum: [task.applied, task.awarded, task.unselected]
+        task_id: { type: string }
+        actor_user_id:
+          type: string
+          description: Accepter for task.applied, publisher for the award signals.
+        read_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+    NotificationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/NotificationRecord' }
+        next_cursor: { type: [string, 'null'] }
+    NotificationUnreadCount:
+      type: object
+      required: [unread_count]
+      properties:
+        unread_count: { type: integer }
+    MarkNotificationsReadReq:
+      type: object
+      description: Supply exactly one of ids or all.
+      properties:
+        ids:
+          type: array
+          items: { type: string }
+        all: { type: boolean }
+    MarkNotificationsReadResp:
+      type: object
+      required: [read_count]
+      properties:
+        read_count:
+          type: integer
+          description: Number of rows that were unread and are now read.

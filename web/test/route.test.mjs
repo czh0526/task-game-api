@@ -94,3 +94,16 @@ test("existing task routes still parse", () => {
   assert.deepEqual(parseRoute("#/profile"), { name: "profile" });
   assert.deepEqual(parseRoute("#/users/usr_worker"), { name: "worker", id: "usr_worker" });
 });
+
+test("notification center route is protected and has a stable href", () => {
+  assert.equal(href.notifications, "#/notifications");
+  assert.deepEqual(parseRoute("#/notifications"), { name: "notifications" });
+  assert.deepEqual(parseRoute(href.notifications), { name: "notifications" });
+  assert.deepEqual(parseRoute("#/notifications?task=tsk_1"), { name: "notifications" });
+  // Unknown trailing segments are ignored, as with the other hash routes.
+  assert.deepEqual(parseRoute("#/notifications/unknown"), { name: "notifications" });
+  assert.equal(isProtectedRoute({ name: "notifications" }), true);
+  // A safe next hash can send a signed-out visitor to the notification center.
+  const next = encodeURIComponent(href.notifications);
+  assert.equal(afterLoginHash(`#/login?next=${next}`), "#/notifications");
+});

@@ -502,3 +502,46 @@ export interface CreateResumeVerificationBody {
 export interface SignResumeBody {
   signature: string;
 }
+
+export type NotificationType = "task.applied" | "task.awarded" | "task.unselected";
+
+/** One notification-center entry. Carries ids only; the client re-reads the task and the actor by id. */
+export interface NotificationRecord {
+  id: string;
+  /** Recipient of the notification. */
+  user_id: string;
+  type: NotificationType;
+  task_id: string;
+  /** Accepter for task.applied, publisher for the award signals. */
+  actor_user_id: string;
+  /** Null until marked read. */
+  read_at?: string | null;
+  created_at: string;
+}
+
+export interface NotificationList {
+  items: NotificationRecord[];
+  next_cursor?: string | null;
+}
+
+export interface ListNotificationsQuery {
+  /** Integer from 1 to 100. The server default is 20. */
+  limit?: number;
+  cursor?: string;
+  /** Only return notifications for this task. */
+  task_id?: string;
+}
+
+export interface NotificationUnreadCount {
+  unread_count: number;
+}
+
+/** Supply exactly one of `ids` or `all`. */
+export interface MarkNotificationsReadReq {
+  ids?: string[];
+  all?: boolean;
+}
+
+export interface MarkNotificationsReadResp {
+  read_count: number;
+}
