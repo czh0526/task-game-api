@@ -320,7 +320,6 @@ export function TaskDetail({ id }: { id: string }) {
               {(task.executor_ids ?? []).map((userId) => (
                 <li key={userId} className="candidate-row">
                   <WorkerChip userId={userId} />
-                  <IdText value={userId} />
                   <Button
                     type="button"
                     kind="primary"
