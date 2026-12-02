@@ -57,6 +57,10 @@ type (
 	AcceptTaskReq {
 		TaskId string `path:"taskId" json:"-"`
 	}
+	AwardTaskReq {
+		TaskId string `path:"taskId" json:"-"`
+		UserId string `json:"userId"`
+	}
 	CompleteTaskReq {
 		TaskId string `path:"taskId" json:"-"`
 	}
@@ -458,6 +462,9 @@ service taskgame {
 
 	@handler acceptTask
 	post /tasks/:taskId/accept (AcceptTaskReq) returns (Task)
+
+	@handler awardTask
+	post /tasks/:taskId/award (AwardTaskReq) returns (Task)
 
 	@handler completeTask
 	post /tasks/:taskId/complete (CompleteTaskReq) returns (Task)

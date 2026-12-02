@@ -7,6 +7,11 @@ type AcceptTaskReq struct {
 	TaskId string `path:"taskId" json:"-"`
 }
 
+type AwardTaskReq struct {
+	TaskId string `path:"taskId" json:"-"`
+	UserId string `json:"userId"`
+}
+
 type Chat struct {
 	Id        string   `json:"id"`
 	Type      string   `json:"type"`

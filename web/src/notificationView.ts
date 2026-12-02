@@ -38,6 +38,8 @@ export interface NotifySignal {
   chat_id?: string;
   message_id?: string;
   sender_id?: string;
+  task_id?: string;
+  actor_user_id?: string;
 }
 
 export type NotifyPermission = "default" | "granted" | "denied" | "unsupported";
@@ -52,19 +54,43 @@ export interface NotifyContext {
   enabled: boolean;
 }
 
+/** Copy for task lifecycle signals; null for anything that is not a task signal. */
+export function taskNotificationContent(type: string): { title: string; body: string } | null {
+  switch (type) {
+    case "task.applied":
+      return { title: "任务有新申请", body: "有人接单，点击查看候选人" };
+    case "task.awarded":
+      return { title: "你被选中了", body: "查看任务详情开始工作" };
+    case "task.unselected":
+      return { title: "任务未中选", body: "看看其他任务吧" };
+    default:
+      return null;
+  }
+}
+
 /**
- * Only a real message from somebody else deserves a desktop notification.
- * `hello` / `resync` are transport frames, self-sent messages are already on
- * screen, and a visible thread with the user in it does not need interrupting.
+ * Only a real message from somebody else, or a task event addressed to the
+ * viewer, deserves a desktop notification. `hello` / `resync` are transport
+ * frames, self-sent messages are already on screen, and a visible thread with
+ * the user in it does not need interrupting.
  */
 export function shouldNotify(signal: NotifySignal, ctx: NotifyContext): boolean {
-  if (!signal || signal.type !== "chat.message") return false;
-  if (!ctx.enabled || ctx.permission !== "granted") return false;
-  const sender = signal.sender_id ?? "";
-  if (!sender || !ctx.myUserId || sender === ctx.myUserId) return false;
-  if (!signal.chat_id) return false;
-  if (ctx.visible && ctx.activeChatId === signal.chat_id) return false;
-  return true;
+  if (!signal || !ctx.enabled || ctx.permission !== "granted") return false;
+  if (signal.type === "chat.message") {
+    const sender = signal.sender_id ?? "";
+    if (!sender || !ctx.myUserId || sender === ctx.myUserId) return false;
+    if (!signal.chat_id) return false;
+    if (ctx.visible && ctx.activeChatId === signal.chat_id) return false;
+    return true;
+  }
+  if (taskNotificationContent(signal.type)) {
+    // Task frames are delivered only to the interested party, but never notify
+    // the viewer about an action they just took themselves.
+    if (!ctx.myUserId || !signal.task_id) return false;
+    if (signal.actor_user_id && signal.actor_user_id === ctx.myUserId) return false;
+    return true;
+  }
+  return false;
 }
 
 /** Short sender label for the notification title; empty when unknown. */

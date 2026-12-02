@@ -117,6 +117,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/tasks/:taskId/award",
+					Handler: task.AwardTaskHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/tasks/:taskId/cancel",
 					Handler: task.CancelTaskHandler(serverCtx),
 				},

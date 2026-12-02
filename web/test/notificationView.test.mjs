@@ -7,7 +7,9 @@ import {
   permissionLabel,
   shouldNotify,
   sumUnread,
+  taskNotificationContent,
 } from "../src/notificationView.ts";
+import { href } from "../src/route.ts";
 
 const CTX = {
   myUserId: "usr_b",
@@ -84,6 +86,39 @@ test("shouldNotify respects permission, the preference and the open thread", () 
   assert.equal(shouldNotify(signal(), { ...CTX, visible: true, activeChatId: "cht_1" }), false);
   assert.equal(shouldNotify(signal(), { ...CTX, visible: true, activeChatId: "cht_other" }), true);
   assert.equal(shouldNotify(signal(), { ...CTX, visible: false, activeChatId: "cht_1" }), true);
+});
+
+function taskSignal(type, overrides = {}) {
+  return { type, task_id: "tsk_1", actor_user_id: "usr_a", ...overrides };
+}
+
+test("task lifecycle signals notify with copy and a task deep link", () => {
+  for (const [type, title, body] of [
+    ["task.applied", "任务有新申请", "有人接单，点击查看候选人"],
+    ["task.awarded", "你被选中了", "查看任务详情开始工作"],
+    ["task.unselected", "任务未中选", "看看其他任务吧"],
+  ]) {
+    const signal = taskSignal(type);
+    assert.equal(shouldNotify(signal, CTX), true, type);
+    const content = taskNotificationContent(type);
+    assert.ok(content, type);
+    assert.equal(content.title, title, type);
+    assert.equal(content.body, body, type);
+    assert.equal(href.task(signal.task_id), "#/tasks/tsk_1", type);
+  }
+});
+
+test("task signals suppress self actions, missing task ids and disabled notifications", () => {
+  for (const type of ["task.applied", "task.awarded", "task.unselected"]) {
+    assert.equal(shouldNotify(taskSignal(type, { actor_user_id: CTX.myUserId }), CTX), false, type);
+    assert.equal(shouldNotify(taskSignal(type, { task_id: undefined }), CTX), false, type);
+    assert.equal(shouldNotify(taskSignal(type), { ...CTX, enabled: false }), false, type);
+    assert.equal(shouldNotify(taskSignal(type), { ...CTX, permission: "denied" }), false, type);
+    // Unlike chat messages, task hints are not suppressed by an open thread.
+    assert.equal(shouldNotify(taskSignal(type), { ...CTX, visible: true, activeChatId: "cht_1" }), true, type);
+  }
+  assert.equal(taskNotificationContent("chat.message"), null);
+  assert.equal(taskNotificationContent("hello"), null);
 });
 
 test("notificationTitle and status text stay readable", () => {

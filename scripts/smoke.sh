@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # End-to-end smoke against a running server (default http://127.0.0.1:8891).
 #
-#   basic:          create (open) → accept (active) → complete (in_review)
-#                   → confirm (settled), with an idempotency replay, task chat,
-#                   scores, and webhook.
+#   basic:          create (open) → two users accept (still open, both in
+#                   executor_ids) → publisher award (active, single executor)
+#                   → complete (in_review) → confirm (settled), with an
+#                   idempotency replay, task chat, scores, and webhook. A
+#                   non-publisher award is rejected with 403.
 #   workflow:       cancel from open / active / in_review and rejected
 #                   transitions (confirm before review, complete by a non-executor).
+#                   Active states are reached through award, not acceptance.
 #   friends:        two registered users request, accept, group, unfriend, request again.
 #                   direct chat: one thread per pair. A non-friend can open it.
 #                   A later call and an unfriended pair reuse that id. Yourself is 400.
@@ -111,6 +114,15 @@ if op == "health_ok":
 elif op == "status":
     if doc.get("status") != args[0]:
         fail("expected status %s" % args[0])
+elif op == "executors_include":
+    got = doc.get("executor_ids") or []
+    for uid in args:
+        if uid not in got:
+            fail("executor_ids missing %s (%s)" % (uid, got))
+elif op == "executors_eq":
+    got = doc.get("executor_ids") or []
+    if got != list(args):
+        fail("executor_ids %s want %s" % (got, list(args)))
 elif op == "settled_ok":
     if doc.get("status") != "settled":
         fail("expected settled")
@@ -307,8 +319,8 @@ wait_health() {
 }
 
 run_basic() {
-  local idem="smoke-basic-${STAMP}" body id replay_id chat_id
-  echo "== basic create/accept/complete/confirm =="
+  local idem="smoke-basic-${STAMP}" body id replay_id chat_id second_tok
+  echo "== basic create/multi-accept/award/complete/confirm =="
   body="$(task_body "Translate release notes" "Translate the v0.1 notes from Chinese to English.")"
   request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "$idem"
   expect_code 201 "create"
@@ -324,7 +336,7 @@ run_basic() {
     exit 1
   fi
 
-  # The publisher opens a task chat; the executor joins it on accept.
+  # The publisher opens a task chat; candidates join it as they apply.
   request POST "${BASE}/v1/chats" key "$PUB_KEY" "{\"task_id\":\"${id}\",\"member_ids\":[\"usr_executor\"]}" "chat-${idem}"
   expect_code 201 "bind task chat"
   chat_id="$(json_id "$RESP_BODY")"
@@ -344,13 +356,38 @@ run_basic() {
   expect_code 200 "list task chats"
   check "$RESP_BODY" list_chat_type task
 
+  # First candidate applies. Acceptance keeps the task open and only appends
+  # the user to executor_ids; the publisher's award is what activates it.
   request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" ""
   expect_code 200 "accept"
-  check "$RESP_BODY" status active
+  check "$RESP_BODY" status open
+  check "$RESP_BODY" executors_include usr_executor
   request GET "${BASE}/v1/chats/${chat_id}" key "$EXE_KEY"
   expect_code 200 "executor joined chat"
   check "$RESP_BODY" members_include usr_executor
-  echo "accepted"
+  echo "accepted (still open)"
+
+  # A second, distinct user applies while the task is still open. Both users
+  # accumulate in executor_ids; neither has been awarded anything yet.
+  second_tok="$(mint usr_executor_smoke2)"
+  request POST "${BASE}/v1/tasks/${id}/accept" bearer "$second_tok" ""
+  expect_code 200 "second accept"
+  check "$RESP_BODY" status open
+  check "$RESP_BODY" executors_include usr_executor usr_executor_smoke2
+  echo "second candidate accepted (still open)"
+
+  # Only the publisher may select the executor.
+  request POST "${BASE}/v1/tasks/${id}/award" key "$EXE_KEY" '{"userId":"usr_executor"}'
+  expect_code 403 "non-publisher cannot award"
+  check "$RESP_BODY" code forbidden
+
+  # The publisher awards one candidate: task goes active and executor_ids
+  # collapses to just the winner.
+  request POST "${BASE}/v1/tasks/${id}/award" key "$PUB_KEY" '{"userId":"usr_executor"}'
+  expect_code 200 "award"
+  check "$RESP_BODY" status active
+  check "$RESP_BODY" executors_eq usr_executor
+  echo "awarded (active, single executor)"
 
   request POST "${BASE}/v1/tasks/${id}/complete" key "$EXE_KEY" ""
   expect_code 200 "complete"
@@ -364,6 +401,7 @@ run_basic() {
   request GET "${BASE}/v1/tasks/${id}" key "$PUB_KEY"
   expect_code 200 "get settled task"
   check "$RESP_BODY" settled_ok
+  check "$RESP_BODY" executors_eq usr_executor
 
   request GET "${BASE}/v1/users/usr_executor/scores" key "$PUB_KEY"
   expect_code 200 "scores"
@@ -376,8 +414,10 @@ run_basic() {
 }
 
 run_workflow() {
-  # Cancellation is allowed from open, active and in_review. Confirmation
-  # belongs to the publisher and completion to an executor.
+  # Cancellation is allowed from open, active and in_review. Acceptance only
+  # adds a candidate while the task stays open; the publisher's award is what
+  # moves it to active. Confirmation belongs to the publisher and completion
+  # to an executor.
   local id body
   echo "== workflow cancel / transitions =="
 
@@ -393,12 +433,15 @@ run_workflow() {
   expect_code 409 "cannot accept a cancelled task"
   check "$RESP_BODY" code conflict
 
-  body="$(task_body "Cancel active" "Accepted, then cancelled before review.")"
+  body="$(task_body "Cancel active" "Awarded, then cancelled before review.")"
   request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-cancel-active-${STAMP}"
   expect_code 201 "cancel-active create"
   id="$(json_id "$RESP_BODY")"
   request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" ""
   expect_code 200 "cancel-active accept"
+  check "$RESP_BODY" status open
+  request POST "${BASE}/v1/tasks/${id}/award" key "$PUB_KEY" '{"userId":"usr_executor"}'
+  expect_code 200 "cancel-active award"
   check "$RESP_BODY" status active
   request POST "${BASE}/v1/tasks/${id}/cancel" key "$PUB_KEY" "" "cancel-active-${STAMP}"
   expect_code 200 "cancel active task"
@@ -410,6 +453,10 @@ run_workflow() {
   id="$(json_id "$RESP_BODY")"
   request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" ""
   expect_code 200 "cancel-review accept"
+  check "$RESP_BODY" status open
+  request POST "${BASE}/v1/tasks/${id}/award" key "$PUB_KEY" '{"userId":"usr_executor"}'
+  expect_code 200 "cancel-review award"
+  check "$RESP_BODY" status active
   request POST "${BASE}/v1/tasks/${id}/complete" key "$EXE_KEY" ""
   expect_code 200 "cancel-review complete"
   check "$RESP_BODY" status in_review
@@ -417,7 +464,7 @@ run_workflow() {
   expect_code 200 "cancel in_review task"
   check "$RESP_BODY" status cancelled
 
-  body="$(task_body "Guard the transitions" "Only the publisher confirms; only an executor completes.")"
+  body="$(task_body "Guard the transitions" "Only the publisher awards and confirms; only an executor completes.")"
   request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-guard-${STAMP}"
   expect_code 201 "guard create"
   id="$(json_id "$RESP_BODY")"
@@ -426,6 +473,10 @@ run_workflow() {
   check "$RESP_BODY" code conflict
   request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" ""
   expect_code 200 "guard accept"
+  check "$RESP_BODY" status open
+  request POST "${BASE}/v1/tasks/${id}/award" key "$PUB_KEY" '{"userId":"usr_executor"}'
+  expect_code 200 "guard award"
+  check "$RESP_BODY" status active
   request POST "${BASE}/v1/tasks/${id}/complete" key "$PUB_KEY" ""
   expect_code 403 "publisher cannot complete"
   check "$RESP_BODY" code forbidden

@@ -114,12 +114,27 @@ export function TaskDetail({ id }: { id: string }) {
 
   const me = settings.userId;
   const canAccept = acceptReason(task, me) === null;
+  const canAward = awardReason(task, me) === null;
   const canComplete = completeReason(task, me) === null;
   const canConfirm = confirmReason(task, me) === null;
   const canCancel = cancelReason(task, me) === null;
   const operationCount = Number(canAccept) + Number(canComplete) + Number(canConfirm) + Number(canCancel);
   const role = viewerRole(task, me);
   const tone = stageTone(task.status);
+
+  const award = async (userId: string) => {
+    setPending(`award:${userId}`);
+    setError(null);
+    try {
+      await client.awardTask(task.id, userId);
+      // The stream frame has no task payload, so let the effect re-read it.
+      setReloadToken((value) => value + 1);
+    } catch (err) {
+      setError(formatError(err));
+    } finally {
+      setPending(null);
+    }
+  };
 
   return (
     <Screen title={task.title} className="task-detail-page">
@@ -178,6 +193,9 @@ export function TaskDetail({ id }: { id: string }) {
               <span className="op-check" aria-hidden="true">✓</span>
               <p>当前没有需要你执行的操作。</p>
               <p className="hint">{viewerHint(task, me)}</p>
+              {task.status === "open" && (task.executor_ids ?? []).includes(me) ? (
+                <p className="hint">已接单，等待发布者选定。</p>
+              ) : null}
             </div>
           ) : (
             <div className="op-list">
@@ -256,10 +274,10 @@ export function TaskDetail({ id }: { id: string }) {
           <div className="summary-grid">
             <Fact label="雇主" value={<UserRef userId={task.publisher_id} nameOnly />} />
             <Fact
-              label="服务者"
+              label={task.status === "open" ? "申请人" : "服务者"}
               value={
                 (task.executor_ids ?? []).length === 0 ? (
-                  "等待接单"
+                  task.status === "open" ? "暂无服务者接单" : "等待接单"
                 ) : (
                   <span className="person-list">
                     {(task.executor_ids ?? []).map((userId) => (
@@ -288,6 +306,36 @@ export function TaskDetail({ id }: { id: string }) {
           ) : null}
         </aside>
       </div>
+
+      {task.status === "open" && canAward ? (
+        <section className="card task-candidates">
+          <div className="section-head">
+            <h2>接单候选人</h2>
+            <span className="section-count">选定后任务开始</span>
+          </div>
+          {(task.executor_ids ?? []).length === 0 ? (
+            <p className="empty">暂无服务者接单</p>
+          ) : (
+            <ul className="plain candidate-list">
+              {(task.executor_ids ?? []).map((userId) => (
+                <li key={userId} className="candidate-row">
+                  <WorkerChip userId={userId} />
+                  <IdText value={userId} />
+                  <Button
+                    type="button"
+                    kind="primary"
+                    pending={pending === `award:${userId}`}
+                    disabled={pending !== null}
+                    onClick={() => void award(userId)}
+                  >
+                    选定
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
 
       {task.chat_id ? (
         <Panel title="需求沟通" badge="雇主与服务者">
@@ -439,6 +487,13 @@ function acceptReason(task: Task, me: string): string | null {
   if (me === task.publisher_id) return "雇主不能接单自己的任务";
   if ((task.executor_ids ?? []).includes(me)) return "你已经接单过";
   if (task.status !== "open") return "任务只有待接单状态可以接单";
+  return null;
+}
+
+function awardReason(task: Task, me: string): string | null {
+  if (!me) return "请在左侧填写当前用户 id";
+  if (me !== task.publisher_id) return "只有雇主可以选定服务者";
+  if (task.status !== "open") return "只有待接单状态可以选定服务者";
   return null;
 }
 

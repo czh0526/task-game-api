@@ -119,6 +119,10 @@ func TestDirectChat(t *testing.T) {
 	if _, err := eng.AcceptTask(ctx, "usr_b", &types.AcceptTaskReq{TaskId: task.Id}); err != nil {
 		t.Fatalf("accept %v", err)
 	}
+	// A second candidate keeps the task open and joins the same task chat.
+	if _, err := eng.AcceptTask(ctx, "usr_c", &types.AcceptTaskReq{TaskId: task.Id}); err != nil {
+		t.Fatalf("second accept %v", err)
+	}
 	taskChats, err := eng.ListChats(ctx, "usr_a", task.Id)
 	if err != nil || len(taskChats.Items) != 1 {
 		t.Fatalf("task chats %+v %v", taskChats, err)
@@ -126,6 +130,9 @@ func TestDirectChat(t *testing.T) {
 	taskChat, err := eng.GetChat(ctx, "usr_b", taskChats.Items[0].Id)
 	if err != nil || taskChat.Type != model.ChatTask || taskChat.TaskId == nil || *taskChat.TaskId != task.Id {
 		t.Fatalf("task chat %+v %v", taskChat, err)
+	}
+	if len(taskChat.MemberIds) != 3 {
+		t.Fatalf("task chat did not accumulate candidates: %+v", taskChat.MemberIds)
 	}
 	if taskChat.Id == first.Id {
 		t.Fatal("task chat reused the direct chat")

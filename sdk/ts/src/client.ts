@@ -17,6 +17,7 @@ import type {
   MessageList,
   Task,
   TaskCreate,
+  AwardTaskBody,
   PasswordCredentials,
   ProfileUpdate,
   RegisterBody,
@@ -207,6 +208,23 @@ export class TaskGameClient {
       options,
       undefined,
       false,
+      "header",
+    );
+  }
+
+  /** `POST /v1/tasks/{taskId}/award`. Publisher only; selects one candidate. */
+  awardTask(
+    taskId: string,
+    userId: string,
+    options?: CallOptions,
+  ): Promise<Task> {
+    const body: AwardTaskBody = { userId };
+    return this.send(
+      "POST",
+      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/award`,
+      options,
+      body,
+      true,
       "header",
     );
   }

@@ -48,8 +48,8 @@ run:
 	go run . $(GOARGS)
 
 # The API must already be listening (make run). scripts/smoke.sh covers
-# the full lifecycle (create → accept → complete → confirm → cancel), chat,
-# scores, webhook, friends, and profile.
+# the full lifecycle (create → two accept → publisher award → complete →
+# confirm → cancel), chat, scores, webhook, friends, and profile.
 smoke:
 	bash scripts/smoke.sh
 

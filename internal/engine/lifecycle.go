@@ -6,15 +6,22 @@ import (
 
 	"taskgame/internal/biz"
 	"taskgame/internal/model"
+	"taskgame/internal/notify"
 	"taskgame/internal/store"
 	"taskgame/internal/types"
 )
 
-// AcceptTask moves an open task to active. Any user except the publisher may
-// accept; the accepted user is appended to executor_ids and the task chat is
-// bound to them. There is no invitation or assignment policy.
+// AcceptTask adds a candidate to an open task. Any user except the publisher
+// may apply: the task stays open, the user is appended to executor_ids as a
+// candidate, and the task chat is bound to them. The publisher receives a
+// task.applied SSE signal once the transaction commits. There is no invitation
+// or assignment policy.
 func (e *Engine) AcceptTask(ctx context.Context, userID string, req *types.AcceptTaskReq) (*types.Task, error) {
-	return call(e, ctx, userID, http.MethodPost, taskPath(req.TaskId, "accept"), "", req, func(ctx context.Context, r store.Repos) (*types.Task, error) {
+	// applied is set only when fn actually runs. An idempotent replay returns
+	// the cached response without entering the transaction and must not notify
+	// the publisher a second time.
+	var applied *types.Task
+	out, err := call(e, ctx, userID, http.MethodPost, taskPath(req.TaskId, "accept"), "", req, func(ctx context.Context, r store.Repos) (*types.Task, error) {
 		t, err := loadTask(ctx, r, req.TaskId)
 		if err != nil {
 			return nil, err
@@ -32,7 +39,7 @@ func (e *Engine) AcceptTask(ctx context.Context, userID string, req *types.Accep
 			return nil, err
 		}
 		t.ExecutorIDs = append(t.ExecutorIDs, userID)
-		t.Status = model.StatusActive
+		// The task stays open; only the publisher's award activates it.
 		chat, err := e.bindTaskChat(ctx, r, &t, userID)
 		if err != nil {
 			return nil, err
@@ -52,8 +59,18 @@ func (e *Engine) AcceptTask(ctx context.Context, userID string, req *types.Accep
 		if err := e.emit(ctx, r, parties(t), model.EventTaskAccepted, map[string]any{"task": dto}); err != nil {
 			return nil, err
 		}
+		applied = dto
 		return dto, nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	// Notify only after the transaction committed, so a client that re-reads
+	// the task immediately sees the new candidate.
+	if applied != nil {
+		e.publishTaskSignal([]string{applied.PublisherId}, notify.SignalTaskApplied, applied.Id, userID)
+	}
+	return out, nil
 }
 
 // CompleteTask moves an active task to in_review. Only one of its executors

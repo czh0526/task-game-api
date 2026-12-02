@@ -51,7 +51,9 @@ func TestCancelOpenAndTaskChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if accepted.Status != model.StatusActive || len(accepted.ExecutorIds) != 1 {
+	// Acceptance keeps the task open and only appends a candidate; the
+	// publisher's award is what activates it.
+	if accepted.Status != model.StatusOpen || len(accepted.ExecutorIds) != 1 || accepted.ExecutorIds[0] != "usr_executor" {
 		t.Fatalf("accepted %+v", accepted)
 	}
 	listed, err := eng.ListChats(ctx, "usr_publisher", created.Id)
@@ -92,7 +94,7 @@ func TestCancelOpenAndTaskChat(t *testing.T) {
 
 	cancelled, err = eng.CancelTask(ctx, "usr_publisher", &types.CancelTaskReq{TaskId: created.Id})
 	if err != nil || cancelled.Status != model.StatusCancelled {
-		t.Fatalf("active cancel %+v err %v", cancelled, err)
+		t.Fatalf("cancel after acceptance %+v err %v", cancelled, err)
 	}
 	if _, err := eng.CancelTask(ctx, "usr_publisher", &types.CancelTaskReq{TaskId: created.Id}); codeOf(err) != "conflict" {
 		t.Fatalf("second cancel %v", err)
@@ -107,6 +109,11 @@ func TestCompleteThenConfirm(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := eng.AcceptTask(ctx, "usr_executor", &types.AcceptTaskReq{TaskId: created.Id}); err != nil {
+		t.Fatal(err)
+	}
+	// The task stays open after acceptance; the publisher must award before
+	// anyone can complete it.
+	if _, err := eng.AwardTask(ctx, "usr_publisher", &types.AwardTaskReq{TaskId: created.Id, UserId: "usr_executor"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := eng.CompleteTask(ctx, "usr_other", &types.CompleteTaskReq{TaskId: created.Id}); codeOf(err) != "forbidden" {
@@ -150,6 +157,10 @@ func TestCompleteAndConfirmRejectWrongStates(t *testing.T) {
 	if _, err := eng.AcceptTask(ctx, "usr_executor", &types.AcceptTaskReq{TaskId: created.Id}); err != nil {
 		t.Fatal(err)
 	}
+	// Acceptance leaves the task open; awarding activates it.
+	if _, err := eng.AwardTask(ctx, "usr_publisher", &types.AwardTaskReq{TaskId: created.Id, UserId: "usr_executor"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := eng.ConfirmTask(ctx, "usr_publisher", &types.ConfirmTaskReq{TaskId: created.Id}); codeOf(err) != "conflict" {
 		t.Fatalf("confirm active task %v", err)
 	}
@@ -167,5 +178,91 @@ func TestCompleteAndConfirmRejectWrongStates(t *testing.T) {
 	}
 	if _, err := eng.AcceptTask(ctx, "usr_other", &types.AcceptTaskReq{TaskId: created.Id}); codeOf(err) != "conflict" {
 		t.Fatalf("accept settled task %v", err)
+	}
+}
+
+// TestAwardTaskFlow covers the multi-candidate award path: acceptance keeps the
+// task open and accumulates candidates, the publisher selects a single winner,
+// and only that winner may complete and be rewarded.
+func TestAwardTaskFlow(t *testing.T) {
+	ctx := context.Background()
+	eng, st, clk := newEngine(t, 1_000_000)
+	created, err := eng.CreateTask(ctx, "usr_publisher", exclusiveReq(clk))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Two different users can accept the same open task; executor_ids grows.
+	if _, err := eng.AcceptTask(ctx, "usr_a", &types.AcceptTaskReq{TaskId: created.Id}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := eng.AcceptTask(ctx, "usr_b", &types.AcceptTaskReq{TaskId: created.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Status != model.StatusOpen || len(second.ExecutorIds) != 2 ||
+		second.ExecutorIds[0] != "usr_a" || second.ExecutorIds[1] != "usr_b" {
+		t.Fatalf("second accept %+v", second)
+	}
+	if _, err := eng.AcceptTask(ctx, "usr_a", &types.AcceptTaskReq{TaskId: created.Id}); codeOf(err) != "conflict" {
+		t.Fatalf("duplicate accept %v", err)
+	}
+
+	// Every candidate remains in the shared task chat.
+	chats, err := eng.ListChats(ctx, "usr_publisher", created.Id)
+	if err != nil || len(chats.Items) != 1 {
+		t.Fatalf("task chats %+v err %v", chats, err)
+	}
+	chat, err := eng.GetChat(ctx, "usr_publisher", chats.Items[0].Id)
+	if err != nil || len(chat.MemberIds) != 3 {
+		t.Fatalf("candidate chat members %+v err %v", chat, err)
+	}
+
+	// Only the publisher may award, and the selected user must be a candidate.
+	if _, err := eng.AwardTask(ctx, "usr_a", &types.AwardTaskReq{TaskId: created.Id, UserId: "usr_a"}); codeOf(err) != "forbidden" {
+		t.Fatalf("non-publisher award %v", err)
+	}
+	if _, err := eng.AwardTask(ctx, "usr_publisher", &types.AwardTaskReq{TaskId: created.Id}); codeOf(err) != "invalid_argument" {
+		t.Fatalf("empty userId award %v", err)
+	}
+	if _, err := eng.AwardTask(ctx, "usr_publisher", &types.AwardTaskReq{TaskId: created.Id, UserId: "usr_other"}); codeOf(err) != "not_found" {
+		t.Fatalf("non-candidate award %v", err)
+	}
+
+	// The publisher selects usr_a: status becomes active and executor_ids
+	// collapses to the winner.
+	awarded, err := eng.AwardTask(ctx, "usr_publisher", &types.AwardTaskReq{TaskId: created.Id, UserId: "usr_a"})
+	if err != nil || awarded.Status != model.StatusActive || len(awarded.ExecutorIds) != 1 || awarded.ExecutorIds[0] != "usr_a" {
+		t.Fatalf("award %+v err %v", awarded, err)
+	}
+	if _, err := eng.AwardTask(ctx, "usr_publisher", &types.AwardTaskReq{TaskId: created.Id, UserId: "usr_b"}); codeOf(err) != "conflict" {
+		t.Fatalf("award active task %v", err)
+	}
+
+	// The unselected candidate loses the claim; only the winner completes.
+	if _, err := eng.CompleteTask(ctx, "usr_b", &types.CompleteTaskReq{TaskId: created.Id}); codeOf(err) != "forbidden" {
+		t.Fatalf("unselected complete %v", err)
+	}
+	completed, err := eng.CompleteTask(ctx, "usr_a", &types.CompleteTaskReq{TaskId: created.Id})
+	if err != nil || completed.Status != model.StatusInReview {
+		t.Fatalf("winner complete %+v err %v", completed, err)
+	}
+	settled, err := eng.ConfirmTask(ctx, "usr_publisher", &types.ConfirmTaskReq{TaskId: created.Id})
+	if err != nil || settled.Status != model.StatusSettled {
+		t.Fatalf("confirm %+v err %v", settled, err)
+	}
+
+	// Points go only to the selected executor and the publisher.
+	winner, err := st.Users().Get(ctx, "usr_a")
+	if err != nil || winner.Ability != 10 || winner.Integrity != 1 {
+		t.Fatalf("winner scores %+v err %v", winner, err)
+	}
+	loser, err := st.Users().Get(ctx, "usr_b")
+	if err != nil || loser.Ability != 0 || loser.Integrity != 0 {
+		t.Fatalf("unselected scores %+v err %v", loser, err)
+	}
+	pub, _ := st.Users().Get(ctx, "usr_publisher")
+	if pub.Integrity != 1 || pub.Ability != 0 {
+		t.Fatalf("publisher scores %+v", pub)
 	}
 }

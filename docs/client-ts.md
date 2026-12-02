@@ -86,7 +86,7 @@ const named = await publisher.updateMe({ nickname: "阿宁" });
 
 ### 幂等
 
-OpenAPI 在写操作上声明了请求头 `Idempotency-Key`，`GET /v1/tasks` 的参数表里也有这个头。传入 `idempotencyKey` 就会带上。创建、接受、完成、确认、取消、webhook、会话和消息会保存这把 key：同一用户、同一把 key、同一请求会重放已保存的响应；同一把 key 配了不同的请求则返回 **409** `idempotency_conflict`，客户端抛出 `IdempotencyConflictError`。`GET /v1/tasks` 会收下这个头，当前服务不用它做重放。
+OpenAPI 在写操作上声明了请求头 `Idempotency-Key`，`GET /v1/tasks` 的参数表里也有这个头。传入 `idempotencyKey` 就会带上。创建、接受、选定、完成、确认、取消、webhook、会话和消息会保存这把 key：同一用户、同一把 key、同一请求会重放已保存的响应；同一把 key 配了不同的请求则返回 **409** `idempotency_conflict`，客户端抛出 `IdempotencyConflictError`。`GET /v1/tasks` 会收下这个头，当前服务不用它做重放。
 
 `getTask`、`getUserScores`、`me`、`updateMe`、`register`、`login`、`health` 的 OpenAPI（或探活）没有这个头。对它们传入 `idempotencyKey` 会抛出 `TypeError`。
 
@@ -105,7 +105,7 @@ OpenAPI 在写操作上声明了请求头 `Idempotency-Key`，`GET /v1/tasks` �
 
 ### 通用 happy path
 
-与 `scripts/smoke.sh` 的流程相同：创建 → 同一把幂等 key 重放 → 接受 → 完成 → 确认 → `settled`，然后读积分、登记 webhook、建任务会话。可运行脚本 `sdk/ts/examples/exclusive.mjs`（`npm run example:exclusive`）停在建会话，与冒烟一致。下面多了一次 `postMessage`，用来演示发消息。
+与 `scripts/smoke.sh` 的流程相同：创建 → 同一把幂等 key 重放 → 两名不同用户接单（任务仍是 `open`）→ 发布者 `awardTask` 选定（转 `active`）→ 中选者完成（转 `in_review`）→ 发布者确认 → `settled`，然后读积分、登记 webhook、建任务会话。可运行脚本 `sdk/ts/examples/exclusive.mjs`（`npm run example:exclusive`）停在建会话，与冒烟一致。下面多了一次 `postMessage`，用来演示发消息。
 
 ```ts
 import { TaskGameClient, apiKey } from "taskgame-client";
@@ -127,7 +127,8 @@ const created = await publisher.createTask(body, { idempotencyKey: idem });
 const replay = await publisher.createTask(body, { idempotencyKey: idem });
 // replay.id === created.id，状态仍是 open
 
-await executor.acceptTask(created.id); // active
+await executor.acceptTask(created.id); // open：仍是候选人，其他人也可接单
+await publisher.awardTask(created.id, "usr_executor"); // active：executor_ids 收敛为中选者
 await executor.completeTask(created.id); // in_review
 await publisher.confirmTask(created.id); // settled
 
@@ -144,7 +145,7 @@ const chat = await publisher.createChat({
 await publisher.postMessage(chat.id, { type: "text", text: "shipped" });
 ```
 
-接受、完成、确认和取消都不带请求体。`task.status` 在确认后是 `settled`。创建会话时带上 `task_id` 即绑定任务，服务会把调用者并进 `member_ids`，所以发布者可以接着发消息。
+选定（`awardTask`）要带 `userId` 请求体；接受、完成、确认和取消都不带请求体。多人接单期间任务保持 `open`，只有发布者选定后才转 `active`，且 `executor_ids` 收敛为唯一中选者；`task.status` 在确认后是 `settled`。发布者/中选者/落选者收到的 `task.applied` / `task.awarded` / `task.unselected` 只走浏览器 SSE，关页收不到。创建会话时带上 `task_id` 即绑定任务，服务会把调用者并进 `member_ids`，所以发布者可以接着发消息。
 
 ### 好友
 
@@ -294,7 +295,7 @@ Error bodies are JSON: `{"code":"...","message":"..."}`. Common codes have class
 
 ### General happy path
 
-Same steps as `scripts/smoke.sh`: create → replay with the same idempotency key → accept → complete → confirm → `settled`, then scores, webhook, and task chat. The runnable script `sdk/ts/examples/exclusive.mjs` (`npm run example:exclusive`) stops after creating the chat, matching smoke. The sample below adds one `postMessage` call so sending a message is visible.
+Same steps as `scripts/smoke.sh`: create → replay with the same idempotency key → two distinct users accept (still `open`) → publisher `awardTask` (active, single winner) → winner completes → publisher confirms → `settled`, then scores, webhook, and task chat. The runnable script `sdk/ts/examples/exclusive.mjs` (`npm run example:exclusive`) stops after creating the chat, matching smoke. The sample below adds one `postMessage` call so sending a message is visible.
 
 ```ts
 import { TaskGameClient, apiKey } from "taskgame-client";
@@ -316,7 +317,8 @@ const created = await publisher.createTask(body, { idempotencyKey: idem });
 const replay = await publisher.createTask(body, { idempotencyKey: idem });
 // replay.id === created.id, and the task is still open
 
-await executor.acceptTask(created.id); // active
+await executor.acceptTask(created.id); // open：仍是候选人，其他人也可接单
+await publisher.awardTask(created.id, "usr_executor"); // active：executor_ids 收敛为中选者
 await executor.completeTask(created.id); // in_review
 await publisher.confirmTask(created.id); // settled
 
@@ -333,7 +335,7 @@ const chat = await publisher.createChat({
 await publisher.postMessage(chat.id, { type: "text", text: "shipped" });
 ```
 
-Accept, complete, confirm, and cancel take no request body. After confirm, `task.status` is `settled`. Creating a chat with `task_id` binds it to the task and adds the caller to `member_ids`, so the publisher can post messages.
+`awardTask` requires a `userId` body; accept, complete, confirm, and cancel take no request body. The task stays `open` while several users apply and becomes `active` only when the publisher awards it, collapsing `executor_ids` to the winner. After confirm, `task.status` is `settled`. The `task.applied` / `task.awarded` / `task.unselected` signals are browser-SSE desktop notifications only and are not available when the page is closed. Creating a chat with `task_id` binds it to the task and adds the caller to `member_ids`, so the publisher can post messages.
 
 ### Friends
 
@@ -426,4 +428,4 @@ await client.listTasks({
 
 `GET /v1/tasks` also accepts `q` (literal full-text match over title, description and keywords), plus `keyword`, `urgency`, `recurrence`, `employment`, `executor_requirement`, `latitude`/`longitude`/`radius_km` and `sort`. Every filter runs on the server before pagination; the returned `total` is the filtered match count ignoring pagination, so tens of thousands of tasks are never truncated by a single page.
 
-`me()` returns the caller's id, email, and nickname. A confirmed task closes as `settled`; a cancelled task closes as `cancelled`. Message pages are oldest-first. Task lifecycle webhook events are `task.accepted`, `task.completed`, `task.settled`, and `task.cancelled`.
+`me()` returns the caller's id, email, and nickname. A confirmed task closes as `settled`; a cancelled task closes as `cancelled`. Message pages are oldest-first. Task lifecycle webhook events are `task.accepted`, `task.awarded`, `task.completed`, `task.settled`, and `task.cancelled`; `task.applied` and `task.unselected` are SSE-only desktop signals, not webhook events.

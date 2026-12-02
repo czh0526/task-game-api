@@ -11,15 +11,23 @@ import (
 // Signal is a small hint pushed to a signed-in browser. It deliberately holds
 // no message body: the client fetches the thread after being notified.
 type Signal struct {
-	Type      string `json:"type"`
-	ChatID    string `json:"chat_id,omitempty"`
-	MessageID string `json:"message_id,omitempty"`
-	SenderID  string `json:"sender_id,omitempty"`
+	Type        string `json:"type"`
+	ChatID      string `json:"chat_id,omitempty"`
+	MessageID   string `json:"message_id,omitempty"`
+	SenderID    string `json:"sender_id,omitempty"`
+	TaskID      string `json:"task_id,omitempty"`
+	ActorUserID string `json:"actor_user_id,omitempty"`
 }
 
 const (
 	// SignalChatMessage means a message was committed in one of the user's chats.
 	SignalChatMessage = "chat.message"
+	// SignalTaskApplied tells a publisher that a new candidate accepted their task.
+	SignalTaskApplied = "task.applied"
+	// SignalTaskAwarded tells a candidate that the publisher selected them.
+	SignalTaskAwarded = "task.awarded"
+	// SignalTaskUnselected tells a candidate that the publisher selected someone else.
+	SignalTaskUnselected = "task.unselected"
 	// SignalHello is sent once when a stream opens.
 	SignalHello = "hello"
 	// SignalResync replaces SignalHello on a reconnect that carries Last-Event-ID.

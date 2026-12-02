@@ -26,13 +26,13 @@ export function viewerHint(task: TaskViewTask, me: string | undefined): string {
   const role = viewerRole(task, me);
   switch (task.status) {
     case "open":
-      if (role === "publisher") return "任务已发布，等待服务者主动接单。";
-      if (role === "executor") return "任务正在招募。条件合适的话，现在就可以接单。";
-      return "任务正在招募服务者。接单后即可参与。";
+      if (role === "publisher") return "任务已发布，等待服务者接单，发布者选定后开始。";
+      if (role === "executor") return "已接单，等待发布者选定。";
+      return "任务正在招募服务者，选定后开始。";
     case "active":
-      if (role === "publisher") return "服务者正在处理，完成后由你确认。";
+      if (role === "publisher") return "任务进行中，服务者正在处理，完成后由你确认。";
       if (role === "executor") return "任务进行中。完成后点「我已完成」。";
-      return "服务者正在处理，完成后将进入待确认。";
+      return "任务进行中，服务者正在处理，完成后将进入待确认。";
     case "in_review":
       if (role === "publisher") return "服务者已标记完成，等你确认；也可以取消任务。";
       if (role === "executor") return "你已标记完成，正在等待雇主确认。";

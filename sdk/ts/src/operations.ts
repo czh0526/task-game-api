@@ -13,6 +13,7 @@ export const protocolOperations = [
   "createTask",
   "getTask",
   "acceptTask",
+  "awardTask",
   "completeTask",
   "confirmTask",
   "cancelTask",

@@ -74,6 +74,31 @@ func TestBrokerSlowSubscriberDoesNotBlock(t *testing.T) {
 	}
 }
 
+func TestTaskSignalConstantsAndFields(t *testing.T) {
+	if SignalTaskApplied != "task.applied" || SignalTaskAwarded != "task.awarded" || SignalTaskUnselected != "task.unselected" {
+		t.Fatalf("unexpected task signal constants: %q %q %q", SignalTaskApplied, SignalTaskAwarded, SignalTaskUnselected)
+	}
+
+	b := New()
+	ch, stop := b.Subscribe("usr_publisher")
+	defer stop()
+	sig := Signal{
+		Type: SignalTaskApplied, TaskID: "tsk_1", ActorUserID: "usr_executor",
+	}
+	b.Publish([]string{"usr_publisher"}, sig)
+	select {
+	case got := <-ch:
+		if got.Type != SignalTaskApplied || got.TaskID != "tsk_1" || got.ActorUserID != "usr_executor" {
+			t.Fatalf("task signal fields %+v", got)
+		}
+		if got.ChatID != "" || got.MessageID != "" || got.SenderID != "" {
+			t.Fatalf("task signal carried chat fields: %+v", got)
+		}
+	default:
+		t.Fatal("publisher received no task signal")
+	}
+}
+
 func TestBrokerNextIDIsMonotonic(t *testing.T) {
 	b := New()
 	first := b.NextID()

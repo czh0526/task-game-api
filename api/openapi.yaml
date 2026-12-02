@@ -266,8 +266,9 @@ paths:
       summary: 服务者接单
       operationId: acceptTask
       description: |
-        Moves an open task to active. No request body: the accepting user is
-        taken from the auth context and recorded in executor_ids.
+        Any user except the publisher may apply. The task stays open and the
+        user is appended to executor_ids as a candidate. No request body: the
+        accepting user is taken from the auth context.
       parameters:
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -278,6 +279,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
+  /tasks/{taskId}/award:
+    post:
+      tags: [Tasks]
+      summary: 发布者选定执行人
+      operationId: awardTask
+      description: |
+        Publisher only, and only while the task is open. `userId` must be one
+        of the candidates in executor_ids. On success executor_ids collapses
+        to the single selected user and the task moves to active. A selected
+        user receives task.awarded; unselected candidates receive
+        task.unselected and can no longer complete the task.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AwardTaskBody'
+      responses:
+        '200':
+          description: Awarded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '403':
+          description: Not the publisher
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Task is not open
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /tasks/{taskId}/complete:
     post:
       tags: [Tasks]
@@ -1654,6 +1694,7 @@ components:
       type: string
       enum:
         - task.accepted
+        - task.awarded
         - task.completed
         - task.settled
         - task.cancelled
@@ -1716,6 +1757,13 @@ components:
                 young, female, strong_male, experienced. Free-form; at most 20,
                 each at most 64 bytes, trimmed and deduplicated by the server.
               items: { type: string }
+    AwardTaskBody:
+      type: object
+      required: [userId]
+      properties:
+        userId:
+          type: string
+          description: 被选定的服务者用户 ID，必须已接单。
     Task:
       allOf:
         - $ref: '#/components/schemas/TaskCreate'
@@ -1727,7 +1775,7 @@ components:
             publisher_id: { type: string }
             executor_ids:
               type: array
-              description: 接单者列表，仅用于展示；接单者身份由鉴权上下文获取。
+              description: 接单候选人；发布者选定后只含中选者。
               items: { type: string }
             review_deadline: { type: [string, 'null'], format: date-time }
             chat_id: { type: [string, 'null'] }

@@ -2,13 +2,14 @@
 
 HTTP API for the Task Game Open Protocol. The contract is [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1). The service is a [go-zero](https://github.com/zeromicro/go-zero) API: `taskgame.api` is the goctl source, handlers and routes are generated, and the task state machine lives in `internal/engine` behind a `store.Store` interface. The shipped default `etc/taskgame.yaml` is MySQL 8.0.19+ (InnoDB, utf8mb4) with **horizontal cell sharding**: three independent databases with identical full schemas, each owning about one third of users, tasks, messages and every other table. There is no primary database holding all rows. SQLite through `modernc.org/sqlite` (no cgo) remains available for local single-process debugging by setting `Store.Driver: sqlite` explicitly.
 
-Task Game is a lightweight marketplace: publishing a task opens it for anyone to accept. An executor marks the work done, and the publisher confirms it. Locked v0.1 rules:
+Task Game is a lightweight marketplace: the flow is **发布 → 多人接单 → 发布者选定 → 服务者完成 → 发布者确认** (publish → multiple users apply → the publisher selects one → the service provider finishes → the publisher confirms). There is no funding, invitation, submission payload or dispute arbitration. Locked v0.1 rules:
 
-- a task is created as `open`; any other registered user may `POST /tasks/{id}/accept`, which moves it to `active`
-- the executor calls `POST /tasks/{id}/complete` to move an `active` task to `in_review`; no delivery payload is required
+- a task is created as `open`; any other registered user may `POST /tasks/{id}/accept`, which **keeps the task `open`** and appends the user to `executor_ids` as a candidate. The publisher receives a `task.applied` SSE signal (online browsers only)
+- the publisher calls `POST /tasks/{id}/award` with body `{"userId":"usr_…"}` to select one candidate. That moves the task to `active`, collapses `executor_ids` to the single winner, sends `task.awarded` to the winner and `task.unselected` to every other candidate (SSE, online only). Only the publisher may award (403 otherwise)
+- the selected executor calls `POST /tasks/{id}/complete` to move an `active` task to `in_review`; no delivery payload is required
 - the publisher calls `POST /tasks/{id}/confirm` on an `in_review` task to move it to `settled`. Confirmation also records integrity and ability scores for both sides
 - the publisher may `POST /tasks/{id}/cancel` while the task is `open`, `active` or `in_review`. `settled` and `cancelled` are terminal
-- a task chat can be opened by the publisher with `POST /chats` and `task_id`; accepting adds the executor. `GET /chats/{id}` and `GET /chats/{id}/messages` (oldest first) are member-only
+- a task chat can be opened by the publisher with `POST /chats` and `task_id`; each candidate is added to it when they accept. `GET /chats/{id}` and `GET /chats/{id}/messages` (oldest first) are member-only
 - keyword search: `q` matches title, description and keywords; `keyword` matches one exact keyword. `employment` filters by employment type
 - mutual friends: `POST /friends/requests`. Already friends, or your own pending request, is 409. If the other user already asked you, that call accepts their request (200) instead of creating a second one. Groups are personal (50 per user, name 1–32 characters, a friend is in at most one). Unfriend clears both sides. Events `friend.requested`, `friend.accepted`, `friend.declined`, `friend.removed` go to the other party's webhooks
 - direct chats: `POST /chats` `{type: direct, user_id}` stores one 1:1 thread per pair. The other user must exist. Friendship is not required and is not created. Yourself is 400. An unknown user is 404. The first call inserts it and emits `chat.created`. A later call, including after unfriend, returns the same id (still 201). `Chat.type` is `task`, `direct`, or `group`. Unfriend does not remove members, so the thread stays readable and writable. Task chats stay on the task.
@@ -34,6 +35,7 @@ Mint a dev JWT with `make token` (subject defaults to `usr_publisher`).
 - 请求必须带精确的 `Accept: text/event-stream`；go-zero 的 `rest.WithSSE()` 会清掉服务端写超时，超时中间件也会对该请求放行，所以不用改全局 `Timeout`。
 - 连接建立时发 `hello`；带 `Last-Event-ID` 重连时改发 `resync`。两种帧都让前端重新拉一次，覆盖断线期间漏掉的消息；每 15 秒另发 `: ping` 注释帧保活。
 - `POST /chats/{id}/messages` 在事务**提交之后**才广播 `chat.message`（只含 `chat_id` / `message_id` / `sender_id`）。幂等重放不会重复通知。它和 `chat.message.created` webhook 是两条独立链路：webhook 面向第三方 URL 且在事务内入队，SSE 面向当前登录用户的浏览器。
+- 任务流转信号也在事务提交后发出：`task.applied` 推给发布者（有人接单，任务仍为 `open`）、`task.awarded` 推给中选者（任务转 `active`）、`task.unselected` 推给落选者。帧只带 `task_id` 和 `user_id`，详情仍由 `GET /tasks/{id}` 拉取。三种信号都只走浏览器 SSE，**页面关闭期间不排队、不补发**。
 - 前端保留 45 秒兜底轮询，防止信号丢失或流连不上；不可见标签页依旧不发请求。
 - 订阅表本身在进程内存里（`internal/notify`），但默认配置已开启 `Scale.PubSub: redis`：跨进程信号走 Redis 广播，多实例下也能实时推送。Redis 由 `docker compose up -d` 一并启动；未启动时 API 会在启动阶段直接失败（不静默退化成单机）。客户端仍保留 45 秒兜底轮询。反向代理需禁用响应缓冲（服务端已发 `X-Accel-Buffering: no`）。
 
@@ -43,9 +45,10 @@ Mint a dev JWT with `make token` (subject defaults to `usr_publisher`).
 
 - **未读角标**：`web/src/useUnread.ts` 汇总 `GET /v1/friends` 的 `unread_count`，`TopBar` 上的铃铛在任何页面显示总数（>99 显示 `99+`），点击跳转好友页。SSE 信号、`hello`/`resync`、标已读（同标签事件 + 跨标签 `BroadcastChannel`）、切回可见、45 秒兜底轮询都会触发重算。**口径与好友页一致：只统计好友的一对一会话**，任务会话、群聊、非好友直聊不计入（服务端只在 Friend 上暴露 `unread_count`）。
 - **桌面通知**：`web/src/notifications.ts` 直接消费 `chat.message` 信号，因此**非好友的一对一会话也能弹**。只有「别人发的、权限已授予、偏好已开启、且页面不可见或当前不在该会话」时才弹；`hello`/`resync`、自己发的消息、正在看的会话都不弹。通知只写「新消息」，点击后 `window.focus()` 并跳到 `#/chat/{id}`，正文由会话页照常拉取。同一会话用 `tag` 合并，同一 `message_id` 去重。
+- **任务桌面通知**：同一个全局消费者还监听 `task.applied`（发布者：有人接单）、`task.awarded`（中选者：你被选定）、`task.unselected`（落选者：未被选定）。通知只写事件文案，点击跳到 `#/tasks/{id}`，详情由任务详情页照常拉取；同一任务用 `tag` 合并。同样需要通知权限与偏好开启，且只在页面可见的 SSE 连接上送达。
 - 权限申请必须在用户手势里：顶栏账号菜单或「用户信息」页的开关按钮调用 `Notification.requestPermission()`，偏好存在 `localStorage`（`taskgame.web.desktopNotifications`）。浏览器拒绝或不支持时，角标仍然可用。
-- 展示层是纯前端，**没有新增后端接口或协议字段**，`api/openapi.yaml` 与 SDK 不变。
-- 边界：页面完全关闭后收不到通知（那需要 Web Push / Service Worker + VAPID）；当前实现不弹浏览器窗口内的 toast，也不做声音提示。
+- 展示层是纯前端，**没有新增后端接口或协议字段**，`api/openapi.yaml` 与 SDK 不变（SSE 信号通道与桌面通知都不属于对外 JSON 协议）。
+- 边界：页面完全关闭后收不到通知（那需要 Web Push / Service Worker + VAPID）；当前实现不弹浏览器窗口内的 toast，也不做声音提示。任务通知同样只有 SSE：没有 Web Push、没有站内通知中心，离线期间的事件不会补发。
 
 ## 水平三库单元化（默认，方案 A）
 
@@ -387,9 +390,9 @@ make smoke
 
 通用流程：
 
-创建(open) → 接受(active) → 完成(in_review) → 确认(settled)，另有取消路径。同时检查幂等重放、积分、webhook、chat 与好友 / 资料流程。
+创建(open) → 两名不同用户接单(仍是 open，`executor_ids` 含两人) → 发布者 award(active，`executor_ids` 收敛为唯一中选者) → 中选者完成(in_review) → 发布者确认(settled)，另有取消路径；非发布者 award 返回 403。同时检查幂等重放、积分、webhook、chat 与好友 / 资料流程。
 
-状态边界由单元测试覆盖（未完成就确认、非执行者点完成、已取消的任务不能再接单等），无需等待时钟：
+状态边界由单元测试覆盖（未完成就确认、非执行者点完成、非发布者选定、已取消的任务不能再接单等），无需等待时钟：
 
 ```bash
 CGO_ENABLED=0 go test ./internal/engine
@@ -586,9 +589,9 @@ make smoke
 
 The flow:
 
-create (open) → accept (active) → complete (in_review) → confirm (settled), plus cancel paths, the idempotency replay, scores, webhook, and chat calls.
+create (open) → two distinct users accept (still open, `executor_ids` holds both) → publisher award (active, `executor_ids` collapses to the single winner) → winner completes (in_review) → publisher confirms (settled), plus cancel paths; a non-publisher award is rejected with 403. The idempotency replay, scores, webhook, and chat calls are still covered.
 
-State-boundary cases (confirm before review, complete by a non-executor, accept a cancelled task) are covered by unit tests; no clock wait is needed:
+State-boundary cases (confirm before review, complete by a non-executor, award by a non-publisher, accept a cancelled task) are covered by unit tests; no clock wait is needed:
 
 ```bash
 CGO_ENABLED=0 go test ./internal/engine
@@ -739,6 +742,7 @@ The OpenAPI server URL is `https://api.example.com/v1`, so the paths below inclu
 | POST | `/v1/tasks` | `createTask` | `handler/task.CreateTaskHandler` | `logic/task.CreateTask` |
 | GET | `/v1/tasks/:taskId` | `getTask` | `handler/task.GetTaskHandler` | `logic/task.GetTask` |
 | POST | `/v1/tasks/:taskId/accept` | `acceptTask` | `handler/task.AcceptTaskHandler` | `logic/task.AcceptTask` |
+| POST | `/v1/tasks/:taskId/award` | `awardTask` | `handler/task.AwardTaskHandler` | `logic/task.AwardTask` |
 | POST | `/v1/tasks/:taskId/complete` | `completeTask` | `handler/task.CompleteTaskHandler` | `logic/task.CompleteTask` |
 | POST | `/v1/tasks/:taskId/confirm` | `confirmTask` | `handler/task.ConfirmTaskHandler` | `logic/task.ConfirmTask` |
 | POST | `/v1/tasks/:taskId/cancel` | `cancelTask` | `handler/task.CancelTaskHandler` | `logic/task.CancelTask` |
@@ -753,6 +757,12 @@ The OpenAPI server URL is `https://api.example.com/v1`, so the paths below inclu
 
 Creates (task, webhook, chat, message, friend group) return 201. A new friend request returns 201 while `pending`. Accepting the other side's existing request on that same route returns 200. Other successes return 200. Every route except `/health`, `GET /v1/tasks`, `POST /v1/register`, and `POST /v1/login` requires a bearer JWT or `X-Api-Key`.
 
+### Webhook 事件类型 / WebhookEventType
+
+`WebhookEventType` 共 12 个：`task.accepted`、`task.awarded`、`task.completed`、`task.settled`、`task.cancelled`、`chat.created`、`chat.message.created`、`score.updated`、`friend.requested`、`friend.accepted`、`friend.declined`、`friend.removed`。`task.awarded` 是发布者选定执行人时新增的事件。`task.applied` 与 `task.unselected` 只走浏览器 SSE 桌面通知，**不是** webhook 事件类型。
+
+There are 12 `WebhookEventType` values: `task.accepted`, `task.awarded`, `task.completed`, `task.settled`, `task.cancelled`, `chat.created`, `chat.message.created`, `score.updated`, `friend.requested`, `friend.accepted`, `friend.declined`, `friend.removed`. `task.awarded` is the new event for the publisher's selection. `task.applied` and `task.unselected` are browser-SSE desktop signals only and are **not** webhook event types.
+
 ### 好友 / Friends
 
 好友是双向关系，存在 `friendships` 的一行里（`user_low < user_high`）。分组是个人文件夹，对方看不到。上限：每人 50 个分组、500 个好友、100 条待处理的发出申请。分组名去掉首尾空白后 1–32 个字符，同一用户下不能重复。`sort_order` 范围是 -1000000 到 1000000。
@@ -761,7 +771,7 @@ Creates (task, webhook, chat, message, friend group) return 201. A new friend re
 
 好友卡片有 `user_id`、`nickname`、`integrity`、`ability`、`since`、`unread_count`、`direct_chat_id`，不含邮箱和密码。`nickname` 可以和别人相同，没设置时是空字符串。申请上的 `from_nickname` / `to_nickname` 也是这样。`unread_count` 是对方在这一对的一对一会话里发来、调用者还没标已读的条数。自己发的消息不算。还没有一对一会话时 `unread_count` 是 0，`direct_chat_id` 是 null。任务会话和多人会话不计入。`POST /v1/chats/{chatId}/read` 只推进调用者自己的已读位置，不发 webhook。`GET` 消息历史不会标已读。省略 `message_id` 会标到当前最新一条；带上 `message_id` 就停在那一条，不会往后。同一个 `Idempotency-Key` 会重放第一次的响应，不会把之后新到的消息标成已读。Webhook `friend.requested`（发给接收方）、`friend.accepted` / `friend.declined`（发给申请人）、`friend.removed`（发给另一方，`data.user_id` 是操作者）都走原有的、按用户归属签名的 HMAC webhook，而不是任务级 webhook。解除好友不发事件。
 
-一对一会话：`POST /v1/chats`，body 是 `{ "type": "direct", "user_id": "usr_…" }`。对方必须已经存在。不要求是好友，这次调用也不会加好友。不能和自己开（400）。不存在的用户是 404。同一对用户只存一行，两边再调都返回同一个 `id`，HTTP 仍是 201，不会再插入。解除好友之后再调，还是原来那条。第一次创建时给双方发 `chat.created`。响应里的 `type` 用来区分：`task` 是任务会话（`GET /chats?task_id=` 里全是这种），`direct` 是一对一，`group` 是原来的 `member_ids` 自由会话（每次调用新开一行）。解除好友不会把人移出已有会话，历史还能读，也还能发消息。任务会话在接单时加入执行者，从任务详情进入。
+一对一会话：`POST /v1/chats`，body 是 `{ "type": "direct", "user_id": "usr_…" }`。对方必须已经存在。不要求是好友，这次调用也不会加好友。不能和自己开（400）。不存在的用户是 404。同一对用户只存一行，两边再调都返回同一个 `id`，HTTP 仍是 201，不会再插入。解除好友之后再调，还是原来那条。第一次创建时给双方发 `chat.created`。响应里的 `type` 用来区分：`task` 是任务会话（`GET /chats?task_id=` 里全是这种），`direct` 是一对一，`group` 是原来的 `member_ids` 自由会话（每次调用新开一行）。解除好友不会把人移出已有会话，历史还能读，也还能发消息。任务会话在每位用户接单时加入该候选人，从任务详情进入。
 
 | Method | Path | operationId |
 | --- | --- | --- |

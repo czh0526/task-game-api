@@ -19,7 +19,7 @@ export function cancelReason(task: CancelTaskView, me: string | undefined): stri
 export function nextStep(status: string): string {
   switch (status) {
     case "open":
-      return "等待服务者接单。";
+      return "等待接单与选定。";
     case "active":
       return "服务者进行中，完成后点「我已完成」。";
     case "in_review":

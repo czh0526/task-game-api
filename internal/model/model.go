@@ -66,6 +66,7 @@ const (
 
 const (
 	EventTaskAccepted       = "task.accepted"
+	EventTaskAwarded        = "task.awarded"
 	EventTaskCompleted      = "task.completed"
 	EventTaskSettled        = "task.settled"
 	EventTaskCancelled      = "task.cancelled"
@@ -81,6 +82,7 @@ const (
 // WebhookEventTypes is the closed set from the OpenAPI enum.
 var WebhookEventTypes = map[string]struct{}{
 	EventTaskAccepted:       {},
+	EventTaskAwarded:        {},
 	EventTaskCompleted:      {},
 	EventTaskSettled:        {},
 	EventTaskCancelled:      {},

@@ -149,8 +149,13 @@ Webhook:
 		t.Fatal(err)
 	}
 	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/accept", tok, map[string]any{})
-	if status != http.StatusOK {
+	if status != http.StatusOK || !strings.Contains(string(raw), `"status":"open"`) {
 		t.Fatalf("accept %d %s", status, raw)
+	}
+	// Acceptance only adds a candidate; the publisher's award activates the task.
+	status, raw = do(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/award", "dev-publisher-key", map[string]any{"userId": "usr_executor"})
+	if status != http.StatusOK || !strings.Contains(string(raw), `"status":"active"`) {
+		t.Fatalf("award %d %s", status, raw)
 	}
 	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/complete", tok, nil)
 	if status != http.StatusOK {
@@ -381,8 +386,13 @@ func exercisePasswordAuth(t *testing.T, base, secret string) {
 		t.Fatalf("jwt create body %s", raw)
 	}
 	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/accept", exe.AccessToken, map[string]any{})
-	if status != http.StatusOK || !strings.Contains(string(raw), `"active"`) {
+	if status != http.StatusOK || !strings.Contains(string(raw), `"open"`) {
 		t.Fatalf("jwt accept %d %s", status, raw)
+	}
+	// The publisher selects the candidate over the JWT chain as well.
+	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/award", pub.AccessToken, map[string]any{"userId": exe.User.ID})
+	if status != http.StatusOK || !strings.Contains(string(raw), `"active"`) {
+		t.Fatalf("jwt award %d %s", status, raw)
 	}
 }
 

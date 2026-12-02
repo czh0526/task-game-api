@@ -174,7 +174,7 @@
 | 注册 | 新 `user_id` | `Unique.Reserve` → `Resolve(user)` → users + 目录 | 单域 |
 | 邮箱登录 | email | `Unique.Owner` → `ResolveExisting(user, id)` | 只读 |
 | 发布任务 | `task_id`（或 owner） | `Resolve(task)` → tasks + 目录 | 见第 6 节 |
-| 接单 / 完成 / 确认 / 取消 | `task_id` | `ResolveExisting(task)` → task 域内 tasks | 单域 |
+| 接单 / 选定 / 完成 / 确认 / 取消 | `task_id` | `ResolveExisting(task)` → task 域内 tasks | 单域 |
 | 发消息 | `ChatKey` | `ResolveChat` → 消息域 → chats + messages | 单域 |
 | 读会话 | `ChatKey` | 同上，目录命中直接定位 | 只读 |
 | 好友添加 | `user_id`（双方） | 双方 user 域各写一行（沿用现有双写） | 两次单域写 |

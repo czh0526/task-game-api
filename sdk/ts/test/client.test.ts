@@ -270,6 +270,29 @@ describe("protocol calls", () => {
     assert.equal(calls[6]?.method, "GET");
   });
 
+  it("posts awardTask with the selected userId, headers and an idempotency key", async () => {
+    const calls: Captured[] = [];
+    const client = new TaskGameClient({
+      baseUrl: "http://127.0.0.1:8891",
+      auth: apiKey("dev-publisher-key"),
+      fetch: captureFetch(
+        200,
+        { ...task, status: "active", executor_ids: ["usr_executor"] },
+        calls,
+      ),
+    });
+    const got = await client.awardTask("tsk/1", "usr_executor", { idempotencyKey: "award-1" });
+    assert.equal(got.status, "active");
+    assert.deepEqual(got.executor_ids, ["usr_executor"]);
+    assert.equal(calls[0]?.method, "POST");
+    assert.equal(calls[0]?.url, "http://127.0.0.1:8891/v1/tasks/tsk%2F1/award");
+    assert.equal(calls[0]?.headers["X-Api-Key"], "dev-publisher-key");
+    assert.equal(calls[0]?.headers.Authorization, undefined);
+    assert.equal(calls[0]?.headers["Content-Type"], "application/json");
+    assert.equal(calls[0]?.headers["Idempotency-Key"], "award-1");
+    assert.deepEqual(JSON.parse(calls[0]?.body ?? ""), { userId: "usr_executor" });
+  });
+
   it("sends every listTasks search parameter including q and distance", async () => {
     const calls: Captured[] = [];
     const client = new TaskGameClient({

@@ -45,6 +45,7 @@ export type {
   AuthSession,
   AvatarSummary,
   AvatarUpload,
+  AwardTaskBody,
   HealthStatus,
   ListMessagesQuery,
   ListTasksQuery,

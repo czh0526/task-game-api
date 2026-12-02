@@ -24,6 +24,8 @@ describe("OpenAPI parity", () => {
 
   it("covers every operationId and no extra protocol method", () => {
     const ids = [...yaml.matchAll(/operationId:\s*([A-Za-z0-9_]+)/g)].map((match) => match[1]);
+    assert.equal(ids.length, 50);
+    assert.ok(ids.includes("awardTask"), "awardTask operationId must be published");
     assert.deepEqual([...ids].sort(), [...protocolOperations].sort());
     const client = new TaskGameClient({ baseUrl: "http://127.0.0.1:8891", auth: apiKey("k") });
     for (const name of protocolOperations) {
@@ -67,6 +69,7 @@ describe("OpenAPI parity", () => {
       "/tasks",
       "/tasks/{taskId}",
       "/tasks/{taskId}/accept",
+      "/tasks/{taskId}/award",
       "/tasks/{taskId}/cancel",
       "/tasks/{taskId}/complete",
       "/tasks/{taskId}/confirm",
@@ -85,6 +88,7 @@ describe("OpenAPI parity", () => {
     assert.equal(PROTOCOL_VERSION, "0.1.0");
     assert.match(yaml, /HMAC-SHA256\(raw_body, secret\)/);
     assert.match(yaml, /chat\.created/);
+    assert.match(yaml, /task\.awarded/);
     assert.match(yaml, /one 1:1 thread per pair/);
   });
 });

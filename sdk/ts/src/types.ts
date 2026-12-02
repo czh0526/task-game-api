@@ -14,6 +14,7 @@ export type MessageType = "text" | "sticker" | "attachment_ref";
 
 export type WebhookEventType =
   | "task.accepted"
+  | "task.awarded"
   | "task.completed"
   | "task.settled"
   | "task.cancelled"
@@ -55,10 +56,16 @@ export interface TaskCreate {
   attributes?: TaskAttributes;
 }
 
+/** Body of `POST /v1/tasks/{taskId}/award`. The selected user must be a candidate. */
+export interface AwardTaskBody {
+  userId: string;
+}
+
 export interface Task extends TaskCreate {
   id: string;
   status: TaskStatus;
   publisher_id: string;
+  /** 接单候选人；发布者选定后只含中选者。 */
   executor_ids?: string[];
   review_deadline?: string | null;
   chat_id?: string | null;

@@ -70,8 +70,11 @@ func TestExclusiveHappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if accepted.Status != model.StatusActive || len(accepted.ExecutorIds) != 1 || accepted.ExecutorIds[0] != "usr_executor" {
+	if accepted.Status != model.StatusOpen || len(accepted.ExecutorIds) != 1 || accepted.ExecutorIds[0] != "usr_executor" {
 		t.Fatalf("accepted %+v", accepted)
+	}
+	if _, err := eng.AwardTask(ctx, "usr_publisher", &types.AwardTaskReq{TaskId: created.Id, UserId: "usr_executor"}); err != nil {
+		t.Fatal(err)
 	}
 	completed, err := eng.CompleteTask(ctx, "usr_executor", &types.CompleteTaskReq{TaskId: created.Id})
 	if err != nil {

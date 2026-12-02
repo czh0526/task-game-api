@@ -1,6 +1,6 @@
 # 家政服务 Web
 
-给雇主和服务者用的本地演示界面。文案是中文，任务 id、状态和字段名保持英文。页面通过 [`sdk/ts`](../sdk/ts)（npm 包名 `taskgame-client`）调用本机 API，不走 registry。任务采用统一模型：发布即开放接单，服务者完成后由发布者确认。
+给雇主和服务者用的本地演示界面。文案是中文，任务 id、状态和字段名保持英文。页面通过 [`sdk/ts`](../sdk/ts)（npm 包名 `taskgame-client`）调用本机 API，不走 registry。任务采用统一模型：发布 → 多人接单（期间保持 `open`）→ 发布者选定一位服务者（转 `active`）→ 服务者点「我已完成」（转 `in_review`）→ 发布者点「确认完成」（转 `settled`，前端文案「已完成」）。
 
 ## 运行
 
@@ -59,15 +59,15 @@ make token USER_ID=usr_extra
 | `VITE_TASKGAME_BASE_URL` | 还没有保存过设置时，作为 Base URL 的初始值 |
 | `taskgame.web.settings` | JSON：`baseUrl`、`role`、`authMode`（`apiKey` 或 `bearer`）、`apiKey`、`bearerToken`、`userId`、`email`。没有密钥也没有 JWT 时停在登录页 |
 
-任务详情会读取绑定会话的历史（`GET /chats/{id}/messages`，页内从旧到新）。侧栏没有「会话」。侧栏「设置」是用户信息，不是开发密钥表单。侧栏「好友」可以按用户 id 发申请、处理收到和发出的申请、建分组、改名、排序、删除分组，以及把好友移进分组或未分组。好友、申请、点选、会话标题和参与者都只显示昵称，例如 `阿宁同学`。没有昵称时是 `...` 加用户 id 后 6 位。点别人的昵称会在新标签打开一对一会话（`POST /chats` `{type: direct}`），不要求已经是好友，也不会因此加好友。已经有过会话就打开原来的那条。不能和自己开。分组只属于自己。单击一位好友、未读数字，或点「发消息」，会先 `POST /chats` `{type: direct, user_id}`，再在新的浏览器标签打开 `#/chat/{chatId}`。已经有过一对一会话就打开原来的那条。分组和解除好友仍是旁边的下拉和按钮。有未读时名字旁显示红色数字，只来自 `GET /friends` 的 `unread_count`（这一对的一对一会话）。打开会话并看到消息后会 `POST /chats/{chatId}/read`，好友页随即刷新，数字消失。好友列表大约每 5 秒刷新一次。任务会话在接单时加入执行者，任务详情里可以查看聊天记录。
+任务详情会读取绑定会话的历史（`GET /chats/{id}/messages`，页内从旧到新）。侧栏没有「会话」。侧栏「设置」是用户信息，不是开发密钥表单。侧栏「好友」可以按用户 id 发申请、处理收到和发出的申请、建分组、改名、排序、删除分组，以及把好友移进分组或未分组。好友、申请、点选、会话标题和参与者都只显示昵称，例如 `阿宁同学`。没有昵称时是 `...` 加用户 id 后 6 位。点别人的昵称会在新标签打开一对一会话（`POST /chats` `{type: direct}`），不要求已经是好友，也不会因此加好友。已经有过会话就打开原来的那条。不能和自己开。分组只属于自己。单击一位好友、未读数字，或点「发消息」，会先 `POST /chats` `{type: direct, user_id}`，再在新的浏览器标签打开 `#/chat/{chatId}`。已经有过一对一会话就打开原来的那条。分组和解除好友仍是旁边的下拉和按钮。有未读时名字旁显示红色数字，只来自 `GET /friends` 的 `unread_count`（这一对的一对一会话）。打开会话并看到消息后会 `POST /chats/{chatId}/read`，好友页随即刷新，数字消失。好友列表大约每 5 秒刷新一次。任务会话在每位用户接单时加入该候选人，任务详情里可以查看聊天记录。
 
 ## 任务
 
-任务发布后即为 `open`，任何已登录的其它用户都能接单。创建页填写标题、描述、关键字和任务属性（位置、经纬度、时限、周期、完成者条件），首页据此展示和筛选。
+任务发布后即为 `open`，任何已登录的其它用户都能接单；多人接单期间任务保持 `open`，接单者进入「接单候选人」列表，发布者会收到 `task.applied` 桌面通知（仅页面在线时）。创建页填写标题、描述、关键字和任务属性（位置、经纬度、时限、周期、完成者条件），首页据此展示和筛选。
 
-任务详情显示当前状态：`open` 时其他用户可以点「接单」进入 `active`，执行者点「完成」进入 `in_review`，发布者点「确认」进入 `settled`；这些操作都不带请求体。发布者也可以在 `open`、`active`、`in_review` 任一阶段取消任务。任务会话在接单时加入执行者，聊天记录仍在任务详情里。
+任务详情显示当前状态：`open` 时其他用户可以点「接单」，任务仍是 `open`；发布者在候选人列表点「选定」调 `POST /v1/tasks/{id}/award`（body `{"userId":"..."}`），任务转 `active`，中选者收到 `task.awarded`、其余候选人收到 `task.unselected` 桌面通知。中选者点「我已完成」进入 `in_review`，发布者点「确认完成」进入 `settled`（前端文案「已完成」）。「选定」需要 userId 请求体，其余流转操作不带请求体。发布者也可以在 `open`、`active`、`in_review` 任一阶段取消任务。任务会话在接单时加入每位候选人，聊天记录仍在任务详情里。
 
-页面用状态标签展示上述流程；`in_review` 表示等待发布者确认，`settled` / `cancelled` 是终态。积分页读 `GET /v1/users/{userId}/scores` 的 `integrity` 和 `ability`。
+页面用状态标签展示上述流程；`in_review` 表示等待发布者确认，`settled` / `cancelled` 是终态。桌面通知只走浏览器 SSE：关页期间收不到，也没有 Web Push、站内通知中心或提示音。积分页读 `GET /v1/users/{userId}/scores` 的 `integrity` 和 `ability`。
 
 积分页读 `GET /v1/users/{userId}/scores` 的 `integrity` 和 `ability`。
 
@@ -81,4 +81,4 @@ cd web && npm install && npm run dev
 
 Open `http://localhost:5137` for the public homepage: visitors can browse housekeeping demands without signing in. `#/profile` edits personal details and work history. Age is calculated from the ID number. A work entry can record whether the employer is willing to help confirm it, and a phone number only when they are. `#/users/{userId}` shows the same compact profile with a masked ID. Use 「登录 / 注册」 in the header to reach `#/login`; after signing in with email and password, the JWT and user id are stored in `localStorage` and sent as Bearer. Nickname is optional at register and can be saved later on 设置 (`#/settings`). Email is shown there and is read-only. The collapsed「开发快捷身份」panel still switches `dev-publisher-key` (`usr_publisher`) and `dev-executor-key` (`usr_executor`). Connection settings live in `taskgame.web.settings`. Optional `VITE_TASKGAME_BASE_URL` applies only before that key exists. The left nav has no sessions entry. Friends, requests, the friend picker, chat headers, and participant labels show the nickname alone. A missing nickname falls back to `...` plus the last 6 characters of the user id. Clicking someone else's nickname opens that pair's direct chat in a new tab. Friendship is not required and is not created. The same chat id is reused. Double-click a friend (or use 发消息) to open `#/chat/{chatId}` in a new browser tab. That page loads `GET /chats/{id}` and `GET /chats/{id}/messages`. The task detail page still has the task chat.
 
-Tasks are published as `open` and can be accepted by any other signed-in user. The executor marks a task complete and the publisher confirms it; the publisher may cancel a task before confirmation. The task chat gains the executor when the task is accepted and stays on the task detail page.
+Tasks are published as `open` and can be accepted by any other signed-in user; the task stays `open` while multiple candidates apply. The publisher selects one candidate via `POST /v1/tasks/{id}/award` (body `{"userId":"..."}`), which moves the task to `active` and leaves only the winner in `executor_ids`. The winner marks it complete and the publisher confirms it; the publisher may cancel a task before confirmation. Desktop signals `task.applied` / `task.awarded` / `task.unselected` are SSE-only (online page required). The task chat gains each candidate when they accept and stays on the task detail page.

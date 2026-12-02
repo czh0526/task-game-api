@@ -26,7 +26,7 @@ test("cancel is limited to the publisher and ignores unrelated task fields", () 
 });
 
 test("next step describes the new four-step lifecycle", () => {
-  assert.equal(nextStep("open"), "等待服务者接单。");
+  assert.equal(nextStep("open"), "等待接单与选定。");
   assert.equal(nextStep("active"), "服务者进行中，完成后点「我已完成」。");
   assert.equal(nextStep("in_review"), "等待雇主确认完成。");
   assert.equal(nextStep("settled"), "任务已完成。");
