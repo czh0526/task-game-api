@@ -623,7 +623,26 @@ func pickRevision(t model.Task, subs []model.Submission) (model.Submission, erro
 	if len(current) == 0 {
 		return model.Submission{}, biz.Conflict("task has no submission to revise")
 	}
-	return current[0], nil
+	// A confirmed milestone submission stays "current" in the submissions table
+	// while its milestone is already released. Prefer the submission whose
+	// milestone is still awaiting confirmation so a staged task revises the
+	// latest stage instead of an earlier one.
+	for _, s := range current {
+		if s.MilestoneID == "" {
+			continue
+		}
+		idx := milestoneIndex(t, s.MilestoneID)
+		if idx < 0 {
+			continue
+		}
+		status := t.Payment.Milestones[idx].Status
+		if status == model.MilestoneSubmitted || status == model.MilestoneDisputed {
+			return s, nil
+		}
+	}
+	// Submissions are listed oldest first; without milestone state the newest
+	// current submission is the one awaiting review.
+	return current[len(current)-1], nil
 }
 
 func revisionCount(subs []model.Submission, executorID string) int {

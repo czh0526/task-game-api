@@ -377,3 +377,26 @@ func TestPolicyInvitesAndAssignable(t *testing.T) {
 		t.Fatalf("open task missing from assignable=me: %+v", openList.Items)
 	}
 }
+
+func TestPickRevisionSkipsReleasedMilestone(t *testing.T) {
+	task := model.Task{
+		Status: model.StatusInReview,
+		Payment: model.Payment{
+			Mode: model.PayMilestone,
+			Milestones: []model.Milestone{
+				{ID: "m1", Status: model.MilestoneReleased},
+				{ID: "m2", Status: model.MilestoneSubmitted},
+			},
+		},
+	}
+	// Submissions are listed oldest first. A confirmed stage stays "current"
+	// in the submissions table and must not become the revision target.
+	subs := []model.Submission{
+		{ID: "sub_m1", MilestoneID: "m1", Status: submissionStatusCurrent},
+		{ID: "sub_m2", MilestoneID: "m2", Status: submissionStatusCurrent},
+	}
+	target, err := pickRevision(task, subs)
+	if err != nil || target.ID != "sub_m2" {
+		t.Fatalf("pickRevision = %+v, err %v; want the stage awaiting confirmation", target, err)
+	}
+}
