@@ -14,7 +14,6 @@ import { Conversation } from "./screens/Conversation";
 import { CreateTask } from "./screens/CreateTask";
 import { Friends } from "./screens/Friends";
 import { Home } from "./screens/Home";
-import { Invites } from "./screens/Invites";
 import { Profile } from "./screens/Profile";
 import { Scores } from "./screens/Scores";
 import { Settings } from "./screens/Settings";
@@ -32,7 +31,6 @@ const TITLES: Record<string, string> = {
   task: "需求详情",
   scores: "积分",
   conversation: "会话",
-  invites: "邀请",
   friends: "好友",
   settings: "用户信息",
   profile: "我的履历",
@@ -123,8 +121,6 @@ function renderRoute(route: Route, gateOpen: boolean) {
       return gateOpen ? <GatePlaceholder /> : <CreateTask />;
     case "scores":
       return gateOpen ? <GatePlaceholder /> : <Scores />;
-    case "invites":
-      return gateOpen ? <GatePlaceholder /> : <Invites />;
     case "friends":
       return gateOpen ? <GatePlaceholder /> : <Friends />;
     case "settings":

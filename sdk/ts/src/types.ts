@@ -3,55 +3,20 @@
  * Field names match the JSON the go-zero server reads and writes.
  */
 
-/** Simulated credits in the smallest unit. The wire format is a JSON number. */
-export type MoneyAmount = number;
-
 export type TaskStatus =
-  | "draft"
   | "open"
   | "active"
   | "in_review"
-  | "disputed"
   | "settled"
   | "cancelled";
-
-export type PaymentMode = "one_shot" | "milestone";
-
-export type AssigneePolicyType = "specific" | "criteria" | "open";
-
-export type EscrowEntryType = "hold" | "release" | "refund" | "freeze" | "unfreeze";
-
-export type MilestoneStatus = "pending" | "submitted" | "released" | "disputed";
-
-export type SubmissionStatus = "current" | "superseded";
-
-export type ResolutionOutcome = "pay_executor" | "refund_publisher" | "split";
-
-export type InviteStatus = "pending" | "accepted" | "declined";
-
-export type PaymentCondition = "on_accept" | "on_milestone_pass" | "on_final_confirm";
 
 export type MessageType = "text" | "sticker" | "attachment_ref";
 
 export type WebhookEventType =
-  | "task.funded"
   | "task.accepted"
-  | "task.submitted"
-  | "task.in_review"
-  | "task.confirmed"
-  | "task.auto_settled"
-  | "task.disputed"
+  | "task.completed"
   | "task.settled"
   | "task.cancelled"
-  | "task.executor_replaced"
-  | "task.revision_requested"
-  | "task.resolve_proposed"
-  | "task.arbitrated"
-  | "task.assignees_changed"
-  | "escrow.hold"
-  | "escrow.release"
-  | "escrow.refund"
-  | "escrow.unfreeze"
   | "chat.created"
   | "chat.message.created"
   | "score.updated"
@@ -59,37 +24,6 @@ export type WebhookEventType =
   | "friend.accepted"
   | "friend.declined"
   | "friend.removed";
-
-export interface Milestone {
-  id: string;
-  amount: MoneyAmount;
-  condition: string;
-  status?: MilestoneStatus;
-}
-
-export interface AssigneePolicy {
-  type: AssigneePolicyType;
-  user_ids?: string[];
-  min_ability?: number;
-}
-
-export interface Payment {
-  mode: PaymentMode;
-  amount: MoneyAmount;
-  milestones?: Milestone[];
-  conditions?: PaymentCondition[];
-}
-
-export interface Acceptance {
-  /** RFC3339 timestamp. The server requires it to be in the future. */
-  deadline: string;
-  quality: string;
-  constraints?: string[];
-  /** Defaults to 72 on the server when omitted or 0. */
-  review_hours?: number;
-  /** Defaults to 3. How many revise calls are allowed. */
-  max_revisions?: number;
-}
 
 export type TaskUrgency = "within_3_days" | "within_week" | "other";
 export type TaskRecurrence = "one_time" | "daily" | "weekly" | "monthly";
@@ -119,50 +53,6 @@ export interface TaskCreate {
   keywords?: string[];
   /** Descriptive facets used to classify a task. */
   attributes?: TaskAttributes;
-  payment: Payment;
-  acceptance: Acceptance;
-  assignee_policy: AssigneePolicy;
-}
-
-export interface EscrowEntry {
-  id: string;
-  type: EscrowEntryType;
-  amount: MoneyAmount;
-  to_user_id?: string;
-  created_at: string;
-}
-
-export interface EscrowAccount {
-  id?: string;
-  held?: MoneyAmount;
-  frozen?: MoneyAmount;
-  currency?: string;
-  entries?: EscrowEntry[];
-}
-
-export interface Submission {
-  id: string;
-  executor_id: string;
-  milestone_id?: string | null;
-  payload: Record<string, unknown>;
-  note?: string;
-  status: SubmissionStatus;
-  created_at: string;
-}
-
-export interface SplitLine {
-  user_id: string;
-  amount?: MoneyAmount;
-  share_bps?: number;
-}
-
-export interface ResolveProposal {
-  user_id: string;
-  side: "publisher" | "executor";
-  outcome: ResolutionOutcome;
-  reason?: string;
-  splits?: SplitLine[];
-  created_at: string;
 }
 
 export interface Task extends TaskCreate {
@@ -171,15 +61,10 @@ export interface Task extends TaskCreate {
   publisher_id: string;
   executor_ids?: string[];
   review_deadline?: string | null;
-  open_deadline?: string | null;
-  start_deadline?: string | null;
   chat_id?: string | null;
   cancel_reason?: string | null;
   cancel_code?: string | null;
   cancelled_at?: string | null;
-  resolve_proposals?: ResolveProposal[];
-  submissions?: Submission[];
-  escrow?: EscrowAccount;
   created_at: string;
   updated_at: string;
 }
@@ -203,71 +88,16 @@ export interface ListTasksQuery {
   employment?: TaskEmployment;
   /** Return tasks requiring this completer tag (e.g. agent, experienced). */
   executor_requirement?: string;
-  min_amount?: number;
-  max_amount?: number;
   /** Center latitude for distance filtering; set with longitude and radius_km. */
   latitude?: number;
   /** Center longitude for distance filtering. */
   longitude?: number;
   /** Only return tasks within this radius (km) of the center coordinate. */
   radius_km?: number;
-  sort?: "recent" | "amount_asc" | "amount_desc" | "deadline_asc" | "distance_asc";
+  sort?: "recent" | "deadline_asc" | "distance_asc";
   /** Integer from 1 to 100. The server default is 20. */
   limit?: number;
   cursor?: string;
-  /** `me` returns tasks the caller can accept right now. */
-  assignable?: "me";
-}
-
-export interface SubmissionCreate {
-  payload: Record<string, unknown>;
-  milestone_id?: string;
-  note?: string;
-}
-
-/** Milestone mode releases one milestone; omit for a one-shot task. */
-export interface ConfirmTaskBody {
-  milestone_id?: string;
-}
-
-export interface DisputeTaskBody {
-  reason: string;
-}
-
-export interface CancelTaskBody {
-  reason?: string;
-}
-
-export interface ReviseTaskBody {
-  reason: string;
-}
-
-export interface ResolutionBody {
-  outcome: ResolutionOutcome;
-  reason?: string;
-  splits?: SplitLine[];
-}
-
-export interface InviteUsersBody {
-  user_ids: string[];
-}
-
-/** Replaces the whole specific-policy assignee list. Open tasks only. */
-export interface SetAssigneesBody {
-  user_ids: string[];
-}
-
-export interface Invite {
-  id: string;
-  task_id: string;
-  user_id: string;
-  status: InviteStatus;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface InviteList {
-  items: Invite[];
 }
 
 export interface WebhookCreate {

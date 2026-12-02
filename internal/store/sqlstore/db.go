@@ -84,17 +84,12 @@ func (d *DB) Ping(ctx context.Context) error { return d.db.PingContext(ctx) }
 func (d *DB) Users() store.UserRepo {
 	return &userRepo{q: d.db, initial: d.initial, d: d.dialect, blobs: d.blobs}
 }
-func (d *DB) Tasks() store.TaskRepo { return &taskRepo{q: d.db, d: d.dialect} }
-func (d *DB) Submissions() store.SubmissionRepo {
-	return &submissionRepo{q: d.db, blobs: d.blobs}
-}
-func (d *DB) Escrow() store.EscrowRepo       { return &escrowRepo{q: d.db, d: d.dialect} }
+func (d *DB) Tasks() store.TaskRepo         { return &taskRepo{q: d.db, d: d.dialect} }
 func (d *DB) Webhooks() store.WebhookRepo    { return &webhookRepo{q: d.db} }
 func (d *DB) Deliveries() store.DeliveryRepo { return &deliveryRepo{q: d.db} }
 func (d *DB) Chats() store.ChatRepo {
 	return &chatRepo{q: d.db, d: d.dialect, shards: d.shards}
 }
-func (d *DB) Invites() store.InviteRepo { return &inviteRepo{q: d.db, d: d.dialect} }
 func (d *DB) Friends() store.FriendRepo { return &friendRepo{q: d.db, d: d.dialect} }
 func (d *DB) Idem() store.IdemRepo      { return &idemRepo{q: d.db, d: d.dialect} }
 
@@ -180,16 +175,11 @@ func (t *txRepos) SQLTxHandle() (any, string) {
 func (t *txRepos) Users() store.UserRepo {
 	return &userRepo{q: t.q, initial: t.initial, d: t.d, blobs: t.blobs}
 }
-func (t *txRepos) Tasks() store.TaskRepo { return &taskRepo{q: t.q, d: t.d} }
-func (t *txRepos) Submissions() store.SubmissionRepo {
-	return &submissionRepo{q: t.q, blobs: t.blobs}
-}
-func (t *txRepos) Escrow() store.EscrowRepo       { return &escrowRepo{q: t.q, d: t.d} }
+func (t *txRepos) Tasks() store.TaskRepo         { return &taskRepo{q: t.q, d: t.d} }
 func (t *txRepos) Webhooks() store.WebhookRepo    { return &webhookRepo{q: t.q} }
 func (t *txRepos) Deliveries() store.DeliveryRepo { return &deliveryRepo{q: t.q} }
 func (t *txRepos) Chats() store.ChatRepo {
 	return &chatRepo{q: t.q, d: t.d, shards: t.shards, buf: t.buf}
 }
-func (t *txRepos) Invites() store.InviteRepo { return &inviteRepo{q: t.q, d: t.d} }
 func (t *txRepos) Friends() store.FriendRepo { return &friendRepo{q: t.q, d: t.d} }
 func (t *txRepos) Idem() store.IdemRepo      { return &idemRepo{q: t.q, d: t.d} }

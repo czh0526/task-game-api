@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # End-to-end smoke against a running server (default http://127.0.0.1:8891).
 #
-#   basic:          create → fund → accept → submit → confirm → settled,
-#                   with an idempotency replay, chat, scores, and webhook.
-#   milestone:      Fund holds payment.amount. Confirm releases one stage;
-#                   revise returns that stage to pending.
-#   workflow:       cancel, revise, resolve, arbitrate, and assignee policy.
+#   basic:          create (open) → accept (active) → complete (in_review)
+#                   → confirm (settled), with an idempotency replay, task chat,
+#                   scores, and webhook.
+#   workflow:       cancel from open / active / in_review and rejected
+#                   transitions (confirm before review, complete by a non-executor).
 #   friends:        two registered users request, accept, group, unfriend, request again.
 #                   direct chat: one thread per pair. A non-friend can open it.
 #                   A later call and an unfriended pair reuse that id. Yourself is 400.
@@ -20,8 +20,6 @@
 #   CGO_ENABLED=0 go run .                  # loads etc/taskgame.yaml by default
 #   # or: make run
 #
-# The 72h auto-settle path is not waited on here; the clock-based tests cover
-# the review deadline and the open timeout without a 72h sleep.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -47,7 +45,6 @@ if [[ ! -f "$CONFIG" ]]; then
 fi
 
 STAMP="$(date +%s)_$$"
-DEADLINE="$(python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc)+timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
 
 RESP_CODE=""
 RESP_BODY=""
@@ -108,10 +105,6 @@ def fail(msg):
     print(json.dumps(doc, ensure_ascii=False)[:4000], file=sys.stderr)
     sys.exit(1)
 
-def releases():
-    entries = (doc.get("escrow") or {}).get("entries") or []
-    return [e for e in entries if e.get("type") == "release"]
-
 if op == "health_ok":
     if doc.get("status") != "ok":
         fail("health status")
@@ -121,8 +114,6 @@ elif op == "status":
 elif op == "settled_ok":
     if doc.get("status") != "settled":
         fail("expected settled")
-    if (doc.get("escrow") or {}).get("held") != 0:
-        fail("escrow still held")
 elif op == "chat_bound":
     chat_id = doc.get("chat_id")
     if not chat_id:
@@ -152,16 +143,6 @@ elif op == "message_text":
     texts = [m.get("text") for m in items]
     if args[0] not in texts:
         fail("missing message %s in %s" % (args[0], texts))
-elif op == "list_has_task":
-    ids = [item.get("task_id") for item in (doc.get("items") or [])]
-    if args[0] not in ids:
-        fail("invite list missing task %s" % args[0])
-elif op == "held":
-    if (doc.get("escrow") or {}).get("held") != int(args[0]):
-        fail("held")
-elif op == "is_arbiter":
-    if bool(doc.get("is_arbiter")) != (args[0] == "true"):
-        fail("is_arbiter %s" % doc.get("is_arbiter"))
 elif op == "list_has":
     ids = [item.get("id") for item in (doc.get("items") or [])]
     if args[0] not in ids:
@@ -174,28 +155,6 @@ elif op == "error_has":
     code, needle = args[0], args[1]
     if doc.get("code") != code or needle not in str(doc.get("message") or ""):
         fail("expected %s containing %r, got %s %s" % (code, needle, doc.get("code"), doc.get("message")))
-elif op == "milestones":
-    if doc.get("status") != args[0]:
-        fail("expected status %s got %s" % (args[0], doc.get("status")))
-    if args[1] != "-":
-        held = (doc.get("escrow") or {}).get("held")
-        if held != int(args[1]):
-            fail("held %s want %s" % (held, args[1]))
-    payment = doc.get("payment") or {}
-    if payment.get("mode") != "milestone":
-        fail("mode %s" % payment.get("mode"))
-    got = {m.get("id"): m.get("status") for m in payment.get("milestones") or []}
-    pairs = args[2:]
-    if len(pairs) % 2:
-        fail("milestone pairs")
-    want = {pairs[i]: pairs[i + 1] for i in range(0, len(pairs), 2)}
-    if got != want:
-        fail("milestones %s want %s" % (got, want))
-elif op == "release_amounts":
-    got = [e.get("amount") for e in releases()]
-    want = [int(item) for item in args]
-    if got != want:
-        fail("releases %s want %s" % (got, want))
 elif op == "code":
     if doc.get("code") != args[0]:
         fail("expected code %s" % args[0])
@@ -231,7 +190,7 @@ elif op == "no_group":
         fail("group %s is visible" % args[0])
 elif op == "no_private":
     blob = json.dumps(doc)
-    for word in ("email", "password", "balance"):
+    for word in ("email", "password"):
         if word in blob:
             fail("private field %s" % word)
 elif op == "friend_unread":
@@ -285,7 +244,7 @@ elif op == "friend_nickname":
         fail("friend %s has no nickname field" % uid)
     if card.get("nickname") != want:
         fail("nickname for %s is %s want %s" % (uid, card.get("nickname"), want))
-    if "email" in card or "password" in card or "balance" in card:
+    if "email" in card or "password" in card:
         fail("friend card leaked a private field")
 else:
     fail("unknown check %s" % op)
@@ -295,18 +254,11 @@ PY
 task_body() {
   python3 - "$@" <<'PY'
 import json, sys
-deadline, title, desc = sys.argv[1], sys.argv[3], sys.argv[4]
-amount = int(sys.argv[2])
+title, desc = sys.argv[1], sys.argv[2]
 doc = {
     "title": title,
     "description": desc,
-    "payment": {"mode": "one_shot", "amount": amount},
-    "acceptance": {
-        "deadline": deadline,
-        "quality": "Meets the written acceptance bar",
-        "review_hours": 72,
-    },
-    "assignee_policy": {"type": "open"},
+    "keywords": ["smoke"],
 }
 print(json.dumps(doc, separators=(",", ":")))
 PY
@@ -355,13 +307,14 @@ wait_health() {
 }
 
 run_basic() {
-  local idem="smoke-basic-${STAMP}" body id replay_id
-  echo "== basic create/fund/accept/submit/confirm =="
-  body="$(task_body "$DEADLINE" 500 "Translate release notes" "Translate the v0.1 notes from Chinese to English.")"
+  local idem="smoke-basic-${STAMP}" body id replay_id chat_id
+  echo "== basic create/accept/complete/confirm =="
+  body="$(task_body "Translate release notes" "Translate the v0.1 notes from Chinese to English.")"
   request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "$idem"
   expect_code 201 "create"
   id="$(json_id "$RESP_BODY")"
-  echo "created ${id}"
+  check "$RESP_BODY" status open
+  echo "created ${id} open"
 
   request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "$idem"
   expect_code 201 "idempotency replay"
@@ -371,37 +324,40 @@ run_basic() {
     exit 1
   fi
 
-  request POST "${BASE}/v1/tasks/${id}/fund" key "$PUB_KEY" "" "fund-${idem}"
-  expect_code 200 "fund"
-  local chat_id
-  chat_id="$(check "$RESP_BODY" chat_bound)" || exit 1
-  echo "funded chat=${chat_id}"
+  # The publisher opens a task chat; the executor joins it on accept.
+  request POST "${BASE}/v1/chats" key "$PUB_KEY" "{\"task_id\":\"${id}\",\"member_ids\":[\"usr_executor\"]}" "chat-${idem}"
+  expect_code 201 "bind task chat"
+  chat_id="$(json_id "$RESP_BODY")"
+  check "$RESP_BODY" chat_type task
+  echo "task chat=${chat_id}"
   request GET "${BASE}/v1/chats/${chat_id}" key "$PUB_KEY"
   expect_code 200 "publisher reads bound chat"
   check "$RESP_BODY" chat_type task
   request GET "${BASE}/v1/chats/${chat_id}/messages" key "$PUB_KEY"
   expect_code 200 "empty chat history"
-  request POST "${BASE}/v1/chats/${chat_id}/messages" key "$PUB_KEY" '{"type":"text","text":"funded"}' "msg-${idem}"
+  request POST "${BASE}/v1/chats/${chat_id}/messages" key "$PUB_KEY" '{"type":"text","text":"hello"}' "msg-${idem}"
   expect_code 201 "chat message"
   request GET "${BASE}/v1/chats/${chat_id}/messages" key "$PUB_KEY"
   expect_code 200 "chat history"
-  check "$RESP_BODY" message_text funded
+  check "$RESP_BODY" message_text hello
   request GET "${BASE}/v1/chats?task_id=${id}" key "$PUB_KEY"
   expect_code 200 "list task chats"
   check "$RESP_BODY" list_chat_type task
 
-  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" '{}'
+  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" ""
   expect_code 200 "accept"
+  check "$RESP_BODY" status active
   request GET "${BASE}/v1/chats/${chat_id}" key "$EXE_KEY"
   expect_code 200 "executor joined chat"
   check "$RESP_BODY" members_include usr_executor
   echo "accepted"
 
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"body":"translated"},"note":"done"}'
-  expect_code 200 "submit"
-  echo "submitted"
+  request POST "${BASE}/v1/tasks/${id}/complete" key "$EXE_KEY" ""
+  expect_code 200 "complete"
+  check "$RESP_BODY" status in_review
+  echo "completed"
 
-  request POST "${BASE}/v1/tasks/${id}/confirm" key "$PUB_KEY" '{}'
+  request POST "${BASE}/v1/tasks/${id}/confirm" key "$PUB_KEY" ""
   expect_code 200 "confirm"
   echo "confirmed"
 
@@ -420,104 +376,67 @@ run_basic() {
 }
 
 run_workflow() {
-  # Exception closure and policy. The open timeout moves the clock in
-  # TestTimeouts; this script does not sleep 72h.
-  local id body tok other invite_id arbiter_key
-  arbiter_key="${ARB_KEY:-dev-arbiter-key}"
-  echo "== workflow cancel / revise / resolve / arbitrate / policy =="
+  # Cancellation is allowed from open, active and in_review. Confirmation
+  # belongs to the publisher and completion to an executor.
+  local id body
+  echo "== workflow cancel / transitions =="
 
-  body="$(task_body "$DEADLINE" 400 "Cancel me" "Funded, then cancelled before anyone accepts.")"
+  body="$(task_body "Cancel me" "Opened, then cancelled before acceptance.")"
   request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-cancel-${STAMP}"
   expect_code 201 "cancel-path create"
   id="$(json_id "$RESP_BODY")"
-  request POST "${BASE}/v1/tasks/${id}/fund" key "$PUB_KEY" "" "fund-cancel-${STAMP}"
-  expect_code 200 "cancel-path fund"
-  request POST "${BASE}/v1/tasks/${id}/cancel" key "$PUB_KEY" '{"reason":"no longer needed"}' "cancel-${STAMP}"
-  expect_code 200 "cancel funded open task"
+  check "$RESP_BODY" status open
+  request POST "${BASE}/v1/tasks/${id}/cancel" key "$PUB_KEY" "" "cancel-${STAMP}"
+  expect_code 200 "cancel open task"
   check "$RESP_BODY" status cancelled
-  check "$RESP_BODY" held 0
+  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" ""
+  expect_code 409 "cannot accept a cancelled task"
+  check "$RESP_BODY" code conflict
 
-  body="$(task_body "$DEADLINE" 450 "Revise me" "Submit, revise, submit again, confirm.")"
-  request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-revise-${STAMP}"
-  expect_code 201 "revise create"
+  body="$(task_body "Cancel active" "Accepted, then cancelled before review.")"
+  request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-cancel-active-${STAMP}"
+  expect_code 201 "cancel-active create"
   id="$(json_id "$RESP_BODY")"
-  request POST "${BASE}/v1/tasks/${id}/fund" key "$PUB_KEY" "" "fund-revise-${STAMP}"
-  expect_code 200 "revise fund"
-  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" '{}'
-  expect_code 200 "revise accept"
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"body":"draft"}}'
-  expect_code 200 "revise first submit"
-  request POST "${BASE}/v1/tasks/${id}/revise" key "$PUB_KEY" '{"reason":"please tighten the lede"}' "revise-${STAMP}"
-  expect_code 200 "revise"
+  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" ""
+  expect_code 200 "cancel-active accept"
   check "$RESP_BODY" status active
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"body":"final"}}'
-  expect_code 200 "revise resubmit"
-  request POST "${BASE}/v1/tasks/${id}/confirm" key "$PUB_KEY" '{}'
-  expect_code 200 "confirm after revise"
-  check "$RESP_BODY" status settled
-
-  body="$(task_body "$DEADLINE" 320 "Resolve me" "Dispute, then both sides refund.")"
-  request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-resolve-${STAMP}"
-  expect_code 201 "resolve create"
-  id="$(json_id "$RESP_BODY")"
-  request POST "${BASE}/v1/tasks/${id}/fund" key "$PUB_KEY" "" "fund-resolve-${STAMP}"
-  expect_code 200 "resolve fund"
-  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" '{}'
-  expect_code 200 "resolve accept"
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"body":"hmm"}}'
-  expect_code 200 "resolve submit"
-  request POST "${BASE}/v1/tasks/${id}/dispute" key "$PUB_KEY" '{"reason":"not the agreed scope"}'
-  expect_code 200 "resolve dispute"
-  check "$RESP_BODY" status disputed
-  request POST "${BASE}/v1/tasks/${id}/resolve" key "$PUB_KEY" '{"outcome":"refund_publisher","reason":"stop"}' "resolve-pub-${STAMP}"
-  expect_code 200 "publisher proposes refund"
-  check "$RESP_BODY" status disputed
-  request POST "${BASE}/v1/tasks/${id}/resolve" key "$EXE_KEY" '{"outcome":"refund_publisher"}' "resolve-exe-${STAMP}"
-  expect_code 200 "executor accepts refund"
+  request POST "${BASE}/v1/tasks/${id}/cancel" key "$PUB_KEY" "" "cancel-active-${STAMP}"
+  expect_code 200 "cancel active task"
   check "$RESP_BODY" status cancelled
-  check "$RESP_BODY" held 0
 
-  body="$(task_body "$DEADLINE" 280 "Arbitrate me" "Dispute, then the dev arbiter pays the executor.")"
-  request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-arb-${STAMP}"
-  expect_code 201 "arbitrate create"
+  body="$(task_body "Cancel in review" "Completed, then cancelled before confirmation.")"
+  request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-cancel-review-${STAMP}"
+  expect_code 201 "cancel-review create"
   id="$(json_id "$RESP_BODY")"
-  request POST "${BASE}/v1/tasks/${id}/fund" key "$PUB_KEY" "" "fund-arb-${STAMP}"
-  expect_code 200 "arbitrate fund"
-  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" '{}'
-  expect_code 200 "arbitrate accept"
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"body":"done"}}'
-  expect_code 200 "arbitrate submit"
-  request POST "${BASE}/v1/tasks/${id}/dispute" key "$EXE_KEY" '{"reason":"publisher will not confirm"}'
-  expect_code 200 "arbitrate dispute"
-  request POST "${BASE}/v1/tasks/${id}/arbitrate" key "$PUB_KEY" '{"outcome":"pay_executor","reason":"no"}'
-  expect_code 403 "publisher is not an arbiter"
-  request GET "${BASE}/v1/me" key "$arbiter_key"
-  expect_code 200 "arbiter me"
-  check "$RESP_BODY" is_arbiter true
-  request POST "${BASE}/v1/tasks/${id}/arbitrate" key "$arbiter_key" '{"outcome":"pay_executor","reason":"delivery matches the brief"}' "arb-${STAMP}"
-  expect_code 200 "arbitrate pay"
+  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" ""
+  expect_code 200 "cancel-review accept"
+  request POST "${BASE}/v1/tasks/${id}/complete" key "$EXE_KEY" ""
+  expect_code 200 "cancel-review complete"
+  check "$RESP_BODY" status in_review
+  request POST "${BASE}/v1/tasks/${id}/cancel" key "$PUB_KEY" "" "cancel-review-${STAMP}"
+  expect_code 200 "cancel in_review task"
+  check "$RESP_BODY" status cancelled
+
+  body="$(task_body "Guard the transitions" "Only the publisher confirms; only an executor completes.")"
+  request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-guard-${STAMP}"
+  expect_code 201 "guard create"
+  id="$(json_id "$RESP_BODY")"
+  request POST "${BASE}/v1/tasks/${id}/confirm" key "$PUB_KEY" ""
+  expect_code 409 "cannot confirm an open task"
+  check "$RESP_BODY" code conflict
+  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" ""
+  expect_code 200 "guard accept"
+  request POST "${BASE}/v1/tasks/${id}/complete" key "$PUB_KEY" ""
+  expect_code 403 "publisher cannot complete"
+  check "$RESP_BODY" code forbidden
+  request POST "${BASE}/v1/tasks/${id}/complete" key "$EXE_KEY" ""
+  expect_code 200 "guard complete"
+  request POST "${BASE}/v1/tasks/${id}/confirm" key "$EXE_KEY" ""
+  expect_code 403 "executor cannot confirm"
+  check "$RESP_BODY" code forbidden
+  request POST "${BASE}/v1/tasks/${id}/confirm" key "$PUB_KEY" ""
+  expect_code 200 "guard confirm"
   check "$RESP_BODY" status settled
-
-  other="usr_s${STAMP}no"
-  tok="$(mint "usr_s${STAMP}yes")"
-  body="$(task_body "$DEADLINE" 210 "Specific executor" "Only the invited user may accept.")"
-  body="$(python3 -c 'import json,sys; doc=json.loads(sys.argv[1]); doc["assignee_policy"]={"type":"specific","user_ids":[sys.argv[2]]}; print(json.dumps(doc, separators=(",", ":")))' "$body" "usr_s${STAMP}yes")"
-  request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-spec-${STAMP}"
-  expect_code 201 "specific create"
-  id="$(json_id "$RESP_BODY")"
-  request POST "${BASE}/v1/tasks/${id}/fund" key "$PUB_KEY" "" "fund-spec-${STAMP}"
-  expect_code 200 "specific fund"
-  request GET "${BASE}/v1/tasks?assignable=me" bearer "$tok"
-  expect_code 200 "assignable=me"
-  check "$RESP_BODY" list_has "$id"
-  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" '{}'
-  expect_code 403 "specific policy rejects usr_executor"
-  request POST "${BASE}/v1/tasks/${id}/accept" bearer "$tok" '{}'
-  expect_code 200 "specific invitee accepts"
-  check "$RESP_BODY" status active
-  request GET "${BASE}/v1/me/invites?status=accepted" bearer "$tok"
-  expect_code 200 "accepted invites"
-  check "$RESP_BODY" list_has_task "$id"
   echo "workflow ok"
 }
 
@@ -595,7 +514,6 @@ run_profile() {
   check "$RESP_BODY" eq user_id "$id_a"
   check "$RESP_BODY" absent email
   check "$RESP_BODY" absent password
-  check "$RESP_BODY" absent balance
 
   email_bad="profile-bad-${STAMP}@example.com"
   request POST "${BASE}/v1/register" none "" "{\"email\":\"${email_bad}\",\"password\":\"password123\",\"nickname\":\"   \"}"
@@ -784,14 +702,14 @@ run_friends() {
   request POST "${BASE}/v1/chats/${group_chat}/messages" bearer "$tok_a" '{"type":"text","text":"群里一句"}'
   expect_code 201 "group chat message"
 
-  body="$(task_body "$DEADLINE" 40 "Unread stays on the direct chat" "A task chat must not change the friend badge.")"
+  body="$(task_body "Unread stays on the direct chat" "A task chat must not change the friend badge.")"
   request POST "${BASE}/v1/tasks" bearer "$tok_a" "$body" "unread-task-${STAMP}"
   expect_code 201 "unread isolation task"
   task_id="$(json_id "$RESP_BODY")"
-  request POST "${BASE}/v1/tasks/${task_id}/fund" bearer "$tok_a" "" "unread-fund-${STAMP}"
-  expect_code 200 "unread isolation fund"
-  task_chat="$(check "$RESP_BODY" chat_bound)"
-  request POST "${BASE}/v1/tasks/${task_id}/accept" bearer "$tok_b" '{}'
+  request POST "${BASE}/v1/chats" bearer "$tok_a" "{\"task_id\":\"${task_id}\",\"member_ids\":[\"${id_b}\"]}" "unread-chat-${STAMP}"
+  expect_code 201 "unread isolation task chat"
+  task_chat="$(json_id "$RESP_BODY")"
+  request POST "${BASE}/v1/tasks/${task_id}/accept" bearer "$tok_b" ""
   expect_code 200 "unread isolation accept"
   request POST "${BASE}/v1/chats/${task_chat}/messages" bearer "$tok_a" '{"type":"text","text":"任务里一句"}'
   expect_code 201 "task chat message"
@@ -902,105 +820,9 @@ run_friends() {
   echo "friends ok"
 }
 
-run_milestone() {
-  local amount=500 m1=200 m2=300 body id
-  echo "== milestone =="
-
-  body="$(python3 - "$DEADLINE" <<'PY'
-import json, sys
-deadline = sys.argv[1]
-doc = {
-    "title": "Milestone sum mismatch",
-    "description": "Stage amounts do not add up to payment.amount.",
-    "payment": {
-        "mode": "milestone",
-        "amount": 500,
-        "milestones": [
-            {"id": "m1", "amount": 100, "condition": "draft"},
-            {"id": "m2", "amount": 100, "condition": "final"},
-        ],
-    },
-    "acceptance": {"deadline": deadline, "quality": "Meets the written acceptance bar", "review_hours": 72},
-    "assignee_policy": {"type": "open"},
-}
-print(json.dumps(doc, separators=(",", ":")))
-PY
-)"
-  request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-ms-bad-${STAMP}"
-  expect_code 400 "milestone sum mismatch"
-  check "$RESP_BODY" error_has invalid_argument "milestone amounts must sum to payment.amount"
-
-  body="$(python3 - "$DEADLINE" "$amount" "$m1" "$m2" <<'PY'
-import json, sys
-deadline, amount, m1, m2 = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
-doc = {
-    "title": "Milestone task",
-    "description": "Two stages. Confirm releases one stage at a time.",
-    "payment": {
-        "mode": "milestone",
-        "amount": amount,
-        "milestones": [
-            {"id": "m1", "amount": m1, "condition": "draft"},
-            {"id": "m2", "amount": m2, "condition": "final"},
-        ],
-    },
-    "acceptance": {"deadline": deadline, "quality": "Meets the written acceptance bar", "review_hours": 72},
-    "assignee_policy": {"type": "open"},
-}
-print(json.dumps(doc, separators=(",", ":")))
-PY
-)"
-  request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "smoke-ms-${STAMP}"
-  expect_code 201 "milestone create"
-  id="$(json_id "$RESP_BODY")"
-  check "$RESP_BODY" milestones draft - m1 pending m2 pending
-  echo "created ${id}"
-
-  request POST "${BASE}/v1/tasks/${id}/fund" key "$PUB_KEY" "" "fund-ms-${STAMP}"
-  expect_code 200 "milestone fund"
-  check "$RESP_BODY" milestones open "$amount" m1 pending m2 pending
-  echo "funded full amount ${amount}"
-
-  request POST "${BASE}/v1/tasks/${id}/accept" key "$EXE_KEY" '{}'
-  expect_code 200 "milestone accept"
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"step":1}}'
-  expect_code 400 "milestone submit without milestone_id"
-  check "$RESP_BODY" error_has invalid_argument "milestone_id is required"
-
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"step":1},"milestone_id":"m1"}'
-  expect_code 200 "milestone submit m1"
-  check "$RESP_BODY" milestones in_review "$amount" m1 submitted m2 pending
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"step":2},"milestone_id":"m2"}'
-  expect_code 409 "second stage blocked while the first is in review"
-  check "$RESP_BODY" error_has conflict "task is not active"
-
-  request POST "${BASE}/v1/tasks/${id}/confirm" key "$PUB_KEY" '{"milestone_id":"m1"}'
-  expect_code 200 "milestone confirm m1"
-  check "$RESP_BODY" milestones active "$((amount - m1))" m1 released m2 pending
-  check "$RESP_BODY" release_amounts "$m1"
-  echo "m1 released; held $((amount - m1))"
-
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"step":2},"milestone_id":"m2"}'
-  expect_code 200 "milestone submit m2"
-  check "$RESP_BODY" milestones in_review "$((amount - m1))" m1 released m2 submitted
-  request POST "${BASE}/v1/tasks/${id}/revise" key "$PUB_KEY" '{"reason":"please tighten stage 2"}' "revise-ms-${STAMP}"
-  expect_code 200 "milestone revise m2"
-  check "$RESP_BODY" milestones active "$((amount - m1))" m1 released m2 pending
-  check "$RESP_BODY" release_amounts "$m1"
-
-  request POST "${BASE}/v1/tasks/${id}/submit" key "$EXE_KEY" '{"payload":{"step":2,"body":"final"},"milestone_id":"m2"}'
-  expect_code 200 "milestone resubmit m2"
-  request POST "${BASE}/v1/tasks/${id}/confirm" key "$PUB_KEY" '{"milestone_id":"m2"}'
-  expect_code 200 "milestone confirm m2"
-  check "$RESP_BODY" milestones settled 0 m1 released m2 released
-  check "$RESP_BODY" release_amounts "$m1" "$m2"
-  echo "milestone ok task=${id}"
-}
-
 wait_health
 run_basic
 run_workflow
-run_milestone
 run_friends
 run_profile
-echo "smoke ok basic + workflow + milestone + friends + profile"
+echo "smoke ok basic + workflow + friends + profile"

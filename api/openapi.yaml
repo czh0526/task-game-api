@@ -2,24 +2,19 @@ openapi: 3.1.0
 info:
   title: Task Game Open Protocol
   version: 0.1.0
-  summary: Shared-task marketplace API (simulated escrow first)
+  summary: 发布即开放接单的共享任务市场 API
   description: |
-    Locked assumptions (v0.1):
-    - Simulated escrow (credits); real money later without changing task FSM
-    - Acceptance: executor submit → publisher confirm; default 72h auto-settle; dispute freezes funds
-    - API / Webhook first; no UI required for third parties
-    - Additive in v0.1: POST /register and POST /login are public. They store a bcrypt password hash (never plaintext) and return an HS256 access token with the same claims as `make token` (`sub` is the user id, plus `iat` and `exp`). X-Api-Key dev users such as usr_publisher and usr_executor stay valid. GET /me returns the caller id, email, nickname, and is_arbiter.
-    - Additive in v0.1, profile: nickname is a display name, not a unique login handle. Email stays the login identifier. POST /register may omit nickname. PATCH /me sets or replaces it (trimmed, 1–32 characters; empty, whitespace-only, and control characters are 400). GET /me includes nickname and uses an empty string until it is set. Friend cards, friend requests, and GET /users/{userId}/scores include the nickname and still omit email, balance, and password. Two users may share a nickname. Existing rows with no nickname stay valid. PATCH /me does not change the password, the email, or the access token.
-    - Additive in v0.1, workflow closure: POST /tasks/{taskId}/cancel, /revise, /resolve, and /arbitrate. Cancel refunds held funds when work has not been submitted. Revise marks a submission superseded and returns the task to active, up to acceptance.max_revisions (default 3). Dispute still freezes. Mutual resolve needs both sides to post the same outcome. Arbitrate applies immediately and only for Escrow.ArbiterUserIds. A full refund closes the task as cancelled. A payout closes it as settled.
-    - Additive in v0.1, visibility: task responses include submissions[] (current and superseded). Funding a task creates one chat (chat_id) with the publisher; accept adds the executor. GET /chats/{chatId}, GET /chats/{chatId}/messages (oldest first within a page), and GET /chats?task_id= read that thread. Chat.type is task, direct, or group.
-    - Additive in v0.1, direct chats: POST /chats {type: direct, user_id} opens one 1:1 thread per pair. The other user must exist. Friendship is not required and this call does not create one. You cannot open a thread with yourself (400). An unknown user is 404. The first call inserts the row and emits chat.created. A later call from either person returns that same chat and does not insert another row, including after unfriend. Both responses are 201. Unfriend does not remove members: GET and POST messages stay allowed. type=group (or omitting type) with member_ids keeps the free-form chat, which inserts a new row every call. Task chats stay type=task and are not reused as direct chats.
-    - Additive in v0.1, direct-chat unread: each friend card on GET /friends includes unread_count and direct_chat_id. unread_count is messages in that pair's one direct chat sent by the other person and not yet covered by the caller's read cursor. The caller's own messages are never unread. 0 and direct_chat_id null mean no direct chat, or every incoming message is already covered. Task chats and group chats do not add to the count. POST /chats/{chatId}/read moves only the caller's cursor (to message_id, or to the newest message when message_id is omitted) and does not emit a webhook. GET messages does not move the cursor. A repeated Idempotency-Key replays the first read response and does not cover messages that arrived later.
-    - Additive in v0.1, timeouts (default 72h, same ticker as auto-settle): open_timeout cancels an open task at min(fund+OpenTimeout, acceptance.deadline). Accepted work with no current submission cancels at acceptance.deadline (reason open_timeout). Executors on those refunds get 0 commission and 0 ability.
-    - Additive in v0.1, assignee_policy is enforced on accept. specific allows user_ids or a pending/accepted invite, and a declined invite blocks until a new invite. criteria requires ability >= min_ability. The publisher cannot accept their own task. Funding a specific task invites each user_id. GET /tasks?assignable=me lists tasks the caller can accept now. Friendship does not add an assignee_policy value and does not change who can accept a task.
-    - Additive in v0.1, mutual friends and personal groups. POST /friends/requests {user_id} asks an existing user. You cannot friend yourself. Already friends, or a pending request you already sent, is 409 and does not insert a second row. If the other user already has a pending request toward you, that call accepts the existing request (200, status accepted) instead of opening another one. The recipient can accept or decline. The requester can cancel a pending outgoing request; cancel does not emit a webhook. Either friend can unfriend, which ends the relationship for both sides and clears both users' group membership for that pair. A later request is allowed. GET /friends is only the caller's list: groups are personal folders (a friend is in at most one of the owner's groups, or ungrouped). Deleting a group does not unfriend. Caps: 50 groups per user, 500 friends per user, 100 pending outgoing requests, group names 1–32 characters after trim and unique per owner, sort_order from -1000000 to 1000000. Friend objects expose user_id, nickname, integrity, ability, and since — the same public scores as GET /users/{userId}/scores — and never email, balance, or password. nickname is empty when unset and is not unique. Webhook events friend.requested, friend.accepted, friend.declined, and friend.removed are delivered to the other party's existing webhook subscriptions (owner-scoped, same HMAC delivery as score.updated). They are not task-scoped.
-    - Additive in v0.1, public market listing: GET /tasks without credentials is allowed so the web landing page can browse tasks before sign-in. GET /tasks/{taskId} is also public so a visitor can open a task's detail from the listing before signing in. GET /users/{userId}/scores is public so a visitor can open a user's profile card before signing in; friend actions still require auth and the web UI prompts for login. `assignable=me` still requires auth. Task mutations and all other routes remain protected.
-    - Additive in v0.1, chat stickers: POST /chats/{chatId}/messages accepts `type: sticker`, which carries an emoji (or short emoticon phrase) in `text` with no `attachment_ref`. Stickers are stored and echoed like text messages and the web UI renders them enlarged. No new field or upload is required.
-    - Additive in v0.1, avatars: PUT /me/avatar accepts a base64 JPEG, PNG, or GIF (optionally a data URL) and stores a 720x720 JPEG for the caller. The server centre-crops to a square, resamples to 720x720, and composites transparency on white, so clients may send any aspect ratio. GET /users/{userId}/avatar is public and returns the raw image/jpeg bytes with an ETag; 404 means no avatar is stored and clients fall back to a generated initial tile. Avatars are not part of UserSummary and do not change nickname, email, or tokens.
+    发布即开放接单、服务者完成、发布者确认，无资金流程。
+    - 状态机：open（已发布，任何人可接单）→ active（服务者已接单）→ in_review（服务者已点完成）→ settled（发布者已确认完成）；任意阶段可 cancelled。没有 draft、disputed。
+    - POST /tasks 创建后直接是 open；服务者 POST /tasks/{taskId}/accept 接单、POST /tasks/{taskId}/complete 点完成；发布者 POST /tasks/{taskId}/confirm 确认、POST /tasks/{taskId}/cancel 取消。
+    - 无注资、无资金托管、无结算金额、无指定用户、无退款、无争议、无邀请、无成果提交记录。接单者身份由鉴权上下文获取，仅通过 executor_ids 展示。
+    - API / Webhook first; no UI required for third parties.
+    - POST /register 与 POST /login 公开：存储 bcrypt 密码哈希并返回 HS256 access token（sub 为用户 id，另含 iat/exp）。X-Api-Key 开发用户仍然有效。GET /me 返回 caller id、email、nickname、is_arbiter。
+    - nickname 是展示名，不是唯一登录标识；email 仍是登录标识。好友卡片、好友请求、GET /users/{userId}/scores 包含 nickname，但不返回 email、password。
+    - 公开市场：GET /tasks 与 GET /tasks/{taskId} 无需登录即可浏览；GET /users/{userId}/scores 公开。任务变更与其余路由均需鉴权。
+    - 聊天：chat.type 为 task、direct 或 group。POST /chats {type: direct, user_id} 为每一对用户打开一条 1:1 会话；GET /friends 的 friend 卡片含 unread_count 与 direct_chat_id。POST /chats/{chatId}/read 只移动当前用户的已读游标。
+    - webhook 事件：task.accepted、task.completed、task.settled、task.cancelled，以及 chat.created、chat.message.created、score.updated、friend.requested/accepted/declined/removed。好友事件投递给对方已有的订阅（owner-scoped，与 score.updated 相同的 HMAC 投递）。
+    - avatar：PUT /me/avatar 接受 base64 JPEG/PNG/GIF 并存储 720x720 JPEG；GET /users/{userId}/avatar 公开返回 image/jpeg 字节与 ETag。
 servers:
   - url: https://api.example.com/v1
 security:
@@ -28,7 +23,6 @@ security:
 tags:
   - name: Auth
   - name: Tasks
-  - name: Escrow
   - name: Webhooks
   - name: Chats
   - name: Users
@@ -112,7 +106,7 @@ paths:
       description: |
         Requires Bearer or X-Api-Key. Email is empty when the caller has no password account
         (development API keys). nickname is empty until the caller sets one.
-        is_arbiter is true when the caller is listed in Escrow.ArbiterUserIds.
+        is_arbiter is a legacy boolean flag; arbitration is no longer part of the task model.
       responses:
         '200':
           description: Caller
@@ -168,8 +162,7 @@ paths:
       security: []
       description: |
         Public. Anonymous callers can browse the task market so the web landing
-        page can show tasks before sign-in. `assignable=me` still requires
-        a Bearer JWT or X-Api-Key and returns 401 without one.
+        page can show tasks before sign-in.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: q
@@ -201,12 +194,6 @@ paths:
           in: query
           schema: { type: string }
           description: Return tasks requiring this completer tag (e.g. agent, experienced).
-        - name: min_amount
-          in: query
-          schema: { type: integer, minimum: 0 }
-        - name: max_amount
-          in: query
-          schema: { type: integer, minimum: 0 }
         - name: latitude
           in: query
           schema: { type: number, format: double, minimum: -90, maximum: 90 }
@@ -221,20 +208,13 @@ paths:
           description: Only return tasks within this radius (km) of the center coordinate.
         - name: sort
           in: query
-          schema: { type: string, enum: [recent, amount_asc, amount_desc, deadline_asc, distance_asc], default: recent }
+          schema: { type: string, enum: [recent, deadline_asc, distance_asc], default: recent }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
         - name: cursor
           in: query
           schema: { type: string }
-        - name: assignable
-          in: query
-          schema: { type: string, enum: [me] }
-          description: |
-            When `me`, return tasks the caller can accept right now. This
-            option requires authentication. The default list is public and is
-            unchanged when the parameter is omitted.
       responses:
         '200':
           description: Task page
@@ -244,7 +224,7 @@ paths:
                 $ref: '#/components/schemas/TaskList'
     post:
       tags: [Tasks]
-      summary: Create task (draft)
+      summary: Create task (open for anyone to accept)
       operationId: createTask
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -280,27 +260,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
-  /tasks/{taskId}/fund:
-    post:
-      tags: [Tasks, Escrow]
-      summary: Simulate escrow hold → status open
-      operationId: fundTask
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      responses:
-        '200':
-          description: Funded
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
   /tasks/{taskId}/accept:
     post:
       tags: [Tasks]
-      summary: Executor accepts an open task
+      summary: 服务者接单
       operationId: acceptTask
-      description: Moves an open task to active.
+      description: |
+        Moves an open task to active. No request body: the accepting user is
+        taken from the auth context and recorded in executor_ids.
       parameters:
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -311,106 +278,60 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
-  /tasks/{taskId}/submit:
+  /tasks/{taskId}/complete:
     post:
       tags: [Tasks]
-      summary: Submit delivery → in_review
-      operationId: submitTask
+      summary: 服务者点完成
+      operationId: completeTask
+      description: |
+        Moves an active task to in_review. No request body and no delivery
+        record: the publisher is only notified that the work is done.
       parameters:
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SubmissionCreate'
       responses:
         '200':
-          description: Submitted
+          description: Completed
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
   /tasks/{taskId}/confirm:
     post:
-      tags: [Tasks, Escrow]
-      summary: Publisher confirms delivery and releases escrow
+      tags: [Tasks]
+      summary: 发布者确认完成
       operationId: confirmTask
       description: |
-        The task must be in_review.
-        Milestone mode releases one milestone and returns the task to active until the last milestone.
+        Publisher only. Moves an in_review task to settled. No request body:
+        settled means the publisher confirmed the work is done, not a funds
+        payout.
       parameters:
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                milestone_id:
-                  type: string
       responses:
         '200':
-          description: Settled, or a milestone released
+          description: Confirmed
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
         '409':
-          description: Not awaiting confirmation, or escrow is frozen
+          description: Not awaiting confirmation
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /tasks/{taskId}/dispute:
-    post:
-      tags: [Tasks, Escrow]
-      summary: Open dispute (freeze escrow)
-      description: |
-        Disputes freeze the whole remaining hold and set status to disputed.
-        Confirm and auto-settle stay blocked on the frozen amount. Close the dispute with resolve or arbitrate.
-      operationId: disputeTask
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [reason]
-              properties:
-                reason: { type: string }
-      responses:
-        '200':
-          description: Disputed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
   /tasks/{taskId}/cancel:
     post:
-      tags: [Tasks, Escrow]
-      summary: Cancel a task
+      tags: [Tasks]
+      summary: 取消任务
       operationId: cancelTask
       description: |
-        Publisher only. draft and open always cancel; open refunds the whole hold.
-        active with no submission in the task's history refunds the whole hold. Executors get 0 commission and 0 ability.
-        active once any submission exists, in_review, disputed, settled, and cancelled return 409.
+        Publisher only. open and active tasks can be cancelled. No funds and
+        no refund exist in this model. in_review, settled and cancelled return 409.
       parameters:
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                reason: { type: string }
       responses:
         '200':
           description: Cancelled
@@ -425,182 +346,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Work is in review or disputed
+          description: Task cannot be cancelled in its current state
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /tasks/{taskId}/revise:
-    post:
-      tags: [Tasks]
-      summary: Ask the executor to revise a submission
-      operationId: reviseTask
-      description: |
-        Publisher only, while a submission is awaiting review. The submission stays in history with status superseded.
-        The task returns to active and review_deadline is cleared until the next submit.
-        acceptance.max_revisions (default 3) is counted per task.
-        Past the limit the error is `revision limit reached; confirm or dispute`.
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [reason]
-              properties:
-                reason: { type: string }
-      responses:
-        '200':
-          description: Revision requested
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
-        '409':
-          description: Not awaiting review, or the revision limit was reached
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /tasks/{taskId}/resolve:
-    post:
-      tags: [Tasks, Escrow]
-      summary: Propose or accept a mutual dispute resolution
-      operationId: resolveTask
-      description: |
-        Publisher or executor.
-        The first call stores a proposal (task.resolve_proposed). The other side must call again with the same outcome and, for split, the same splits.
-        A different outcome replaces that side's proposal and clears the other side's agreement.
-        pay_executor releases the frozen amount under the original rule.
-        refund_publisher returns the frozen amount to the publisher and sets status cancelled.
-        split amounts must sum to the frozen amount, or share_bps must sum to 10000.
-        Agreement unfreezes first, then releases or refunds.
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Resolution'
-      responses:
-        '200':
-          description: Proposal stored, or outcome applied
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
-  /tasks/{taskId}/arbitrate:
-    post:
-      tags: [Tasks, Escrow]
-      summary: Arbiter decides a dispute immediately
-      operationId: arbitrateTask
-      description: |
-        Caller must be in Escrow.ArbiterUserIds (dev config includes usr_arbiter, X-Api-Key dev-arbiter-key, or `make token USER_ID=usr_arbiter`).
-        Publisher and executor are not arbiters. Same money outcomes as resolve, applied in one call. reason is required.
-        Emits task.arbitrated, escrow.unfreeze, and escrow.release or escrow.refund. task.settled when a payout closes the task; task.cancelled when a task-level refund does.
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Resolution'
-      responses:
-        '200':
-          description: Outcome applied
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
-        '403':
-          description: Caller is not an arbiter
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /tasks/{taskId}/invites:
-    get:
-      tags: [Tasks]
-      summary: List invites on a task
-      operationId: listTaskInvites
-      description: The publisher sees every invite. An invitee sees only their own.
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-      responses:
-        '200':
-          description: Invites
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InviteList'
-    post:
-      tags: [Tasks]
-      summary: Invite more users
-      operationId: createTaskInvites
-      description: |
-        Publisher only, while the task is still open.
-        For specific policy the ids are appended to assignee_policy.user_ids.
-        A declined invite can be re-opened by inviting that user again.
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [user_ids]
-              properties:
-                user_ids:
-                  type: array
-                  items: { type: string }
-      responses:
-        '200':
-          description: Invites on the task after the call
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InviteList'
-  /tasks/{taskId}/assignees:
-    put:
-      tags: [Tasks]
-      summary: Replace the designated executors
-      operationId: setAssignees
-      description: |
-        Publisher only, and only while the task is still open (before anyone accepts).
-        The whole specific-policy assignee list is replaced by user_ids: users left out
-        are removed (their invites are deleted), new users get a pending invite.
-        Emits task.assignees_changed with added and removed ids.
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [user_ids]
-              properties:
-                user_ids:
-                  type: array
-                  minItems: 1
-                  items: { type: string }
-      responses:
-        '200':
-          description: Task after the assignee list was replaced
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
   /friends:
     get:
       tags: [Friends]
@@ -890,43 +640,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Webhook'
-  /me/invites:
-    get:
-      tags: [Users]
-      summary: Invitations for the caller
-      operationId: listMyInvites
-      parameters:
-        - name: status
-          in: query
-          schema: { type: string, enum: [pending, accepted, declined] }
-      responses:
-        '200':
-          description: Invites
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InviteList'
-  /invites/{inviteId}/decline:
-    post:
-      tags: [Tasks]
-      summary: Decline an invitation
-      operationId: declineInvite
-      description: |
-        Invitee only. A declined specific invite cannot accept until invited again.
-        Accepting the task is how an invitee accepts; there is no separate accept-invite route.
-      parameters:
-        - name: inviteId
-          in: path
-          required: true
-          schema: { type: string }
-        - $ref: '#/components/parameters/IdempotencyKey'
-      responses:
-        '200':
-          description: Declined
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Invite'
   /chats:
     get:
       tags: [Chats]
@@ -963,7 +676,7 @@ paths:
 
         Group: omit type, or send type=group, with member_ids. The caller is added. Each call inserts a new row.
         Optional task_id reuses the chat already bound to that task instead of creating a second one.
-        The caller must be the publisher or an executor. Fund still creates a chat if none exists.
+        The caller must be the publisher or an executor. Accepting a task still creates a chat if none exists.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1749,7 +1462,7 @@ components:
             Public friend cards and score views include this and never include email.
         is_arbiter:
           type: boolean
-          description: True when the caller is listed in Escrow.ArbiterUserIds.
+          description: Legacy boolean flag; arbitration is no longer part of the task model.
     PersonalUpdate:
       type: object
       properties:
@@ -1927,7 +1640,7 @@ components:
           items: { $ref: '#/components/schemas/ResumeEntry' }
     TaskStatus:
       type: string
-      enum: [draft, open, active, in_review, disputed, settled, cancelled]
+      enum: [open, active, in_review, settled, cancelled]
     TaskUrgency:
       type: string
       enum: [within_3_days, within_week, other]
@@ -1937,36 +1650,13 @@ components:
     TaskEmployment:
       type: string
       enum: [full_time, part_time, hourly, piece_rate, other]
-    PaymentMode:
-      type: string
-      enum: [one_shot, milestone]
-    AssigneePolicyType:
-      type: string
-      enum: [specific, criteria, open]
-    EscrowEntryType:
-      type: string
-      enum: [hold, release, refund, freeze, unfreeze]
     WebhookEventType:
       type: string
       enum:
-        - task.funded
         - task.accepted
-        - task.submitted
-        - task.in_review
-        - task.confirmed
-        - task.auto_settled
-        - task.disputed
+        - task.completed
         - task.settled
         - task.cancelled
-        - task.executor_replaced
-        - task.revision_requested
-        - task.resolve_proposed
-        - task.arbitrated
-        - task.assignees_changed
-        - escrow.hold
-        - escrow.release
-        - escrow.refund
-        - escrow.unfreeze
         - chat.created
         - chat.message.created
         - score.updated
@@ -1974,32 +1664,9 @@ components:
         - friend.accepted
         - friend.declined
         - friend.removed
-    MoneyAmount:
-      type: integer
-      minimum: 0
-      description: Simulated credits (smallest unit)
-    Milestone:
-      type: object
-      required: [id, amount, condition]
-      properties:
-        id: { type: string }
-        amount: { $ref: '#/components/schemas/MoneyAmount' }
-        condition: { type: string }
-        status:
-          type: string
-          enum: [pending, submitted, released, disputed]
-    AssigneePolicy:
-      type: object
-      required: [type]
-      properties:
-        type: { $ref: '#/components/schemas/AssigneePolicyType' }
-        user_ids:
-          type: array
-          items: { type: string }
-        min_ability: { type: integer }
     TaskCreate:
       type: object
-      required: [title, description, payment, acceptance, assignee_policy]
+      required: [title, description]
       properties:
         title: { type: string }
         description: { type: string }
@@ -2011,7 +1678,7 @@ components:
           items: { type: string }
         attributes:
           type: object
-          description: Descriptive facets used to classify a task. Reward amount stays in payment.amount.
+          description: Descriptive facets used to classify a task.
           properties:
             location:
               type: string
@@ -2049,39 +1716,6 @@ components:
                 young, female, strong_male, experienced. Free-form; at most 20,
                 each at most 64 bytes, trimmed and deduplicated by the server.
               items: { type: string }
-        payment:
-          type: object
-          required: [mode, amount]
-          properties:
-            mode: { $ref: '#/components/schemas/PaymentMode' }
-            amount: { $ref: '#/components/schemas/MoneyAmount' }
-            milestones:
-              type: array
-              items: { $ref: '#/components/schemas/Milestone' }
-            conditions:
-              type: array
-              items:
-                type: string
-                enum: [on_accept, on_milestone_pass, on_final_confirm]
-        acceptance:
-          type: object
-          required: [deadline, quality]
-          properties:
-            deadline: { type: string, format: date-time }
-            quality: { type: string }
-            constraints:
-              type: array
-              items: { type: string }
-            review_hours:
-              type: integer
-              default: 72
-            max_revisions:
-              type: integer
-              minimum: 1
-              maximum: 20
-              default: 3
-              description: How many times the publisher may request revision. Omitted means 3.
-        assignee_policy: { $ref: '#/components/schemas/AssigneePolicy' }
     Task:
       allOf:
         - $ref: '#/components/schemas/TaskCreate'
@@ -2093,31 +1727,13 @@ components:
             publisher_id: { type: string }
             executor_ids:
               type: array
+              description: 接单者列表，仅用于展示；接单者身份由鉴权上下文获取。
               items: { type: string }
             review_deadline: { type: [string, 'null'], format: date-time }
-            open_deadline:
-              type: [string, 'null']
-              format: date-time
-              description: When an open task auto-cancels.
-            start_deadline:
-              type: [string, 'null']
-              format: date-time
-              description: When a task still awaiting a start signal auto-cancels.
             chat_id: { type: [string, 'null'] }
             cancel_reason: { type: [string, 'null'] }
-            cancel_code:
-              type: [string, 'null']
-              description: Machine reason when a timeout cancelled the task. open_timeout or start_timeout.
+            cancel_code: { type: [string, 'null'] }
             cancelled_at: { type: [string, 'null'], format: date-time }
-            resolve_proposals:
-              type: array
-              items: { $ref: '#/components/schemas/ResolveProposal' }
-            submissions:
-              type: array
-              description: Current and superseded deliveries, oldest first.
-              items: { $ref: '#/components/schemas/Submission' }
-            escrow:
-              $ref: '#/components/schemas/EscrowAccount'
             created_at: { type: string, format: date-time }
             updated_at: { type: string, format: date-time }
     TaskList:
@@ -2131,74 +1747,6 @@ components:
           type: integer
           description: Number of tasks matching the filters, ignoring pagination.
         next_cursor: { type: [string, 'null'] }
-    SubmissionCreate:
-      type: object
-      required: [payload]
-      properties:
-        milestone_id: { type: string }
-        payload:
-          type: object
-          additionalProperties: true
-        note: { type: string }
-    Submission:
-      type: object
-      required: [id, executor_id, payload, created_at]
-      properties:
-        id: { type: string }
-        executor_id: { type: string }
-        milestone_id: { type: [string, 'null'] }
-        payload:
-          type: object
-          additionalProperties: true
-        note: { type: string }
-        created_at: { type: string, format: date-time }
-    SplitLine:
-      type: object
-      required: [user_id]
-      properties:
-        user_id: { type: string }
-        amount: { $ref: '#/components/schemas/MoneyAmount' }
-        share_bps: { type: integer, minimum: 0, maximum: 10000 }
-    Resolution:
-      type: object
-      required: [outcome]
-      properties:
-        outcome:
-          type: string
-          enum: [pay_executor, refund_publisher, split]
-        reason: { type: string }
-        splits:
-          type: array
-          items: { $ref: '#/components/schemas/SplitLine' }
-    ResolveProposal:
-      type: object
-      required: [user_id, side, outcome, created_at]
-      properties:
-        user_id: { type: string }
-        side: { type: string, enum: [publisher, executor] }
-        outcome: { type: string, enum: [pay_executor, refund_publisher, split] }
-        reason: { type: string }
-        splits:
-          type: array
-          items: { $ref: '#/components/schemas/SplitLine' }
-        created_at: { type: string, format: date-time }
-    Invite:
-      type: object
-      required: [id, task_id, user_id, status, created_at, updated_at]
-      properties:
-        id: { type: string }
-        task_id: { type: string }
-        user_id: { type: string }
-        status: { type: string, enum: [pending, accepted, declined] }
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-    InviteList:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items: { $ref: '#/components/schemas/Invite' }
     ChatList:
       type: object
       required: [items]
@@ -2214,30 +1762,6 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Message' }
         next_cursor: { type: [string, 'null'] }
-    EscrowAccount:
-      type: object
-      properties:
-        id: { type: string }
-        held: { $ref: '#/components/schemas/MoneyAmount' }
-        frozen:
-          type: integer
-          minimum: 0
-          description: Amount locked by an open dispute.
-        currency:
-          type: string
-          default: credits
-        entries:
-          type: array
-          items: { $ref: '#/components/schemas/EscrowEntry' }
-    EscrowEntry:
-      type: object
-      required: [id, type, amount, created_at]
-      properties:
-        id: { type: string }
-        type: { $ref: '#/components/schemas/EscrowEntryType' }
-        amount: { $ref: '#/components/schemas/MoneyAmount' }
-        to_user_id: { type: string }
-        created_at: { type: string, format: date-time }
     WebhookCreate:
       type: object
       required: [url, secret, events]
@@ -2358,7 +1882,7 @@ components:
       required: [user_id, integrity, ability]
       description: |
         Public scores. nickname is the display name, empty when unset.
-        Email, balance, and password are not included.
+        Email and password are not included.
       properties:
         user_id: { type: string }
         nickname:
@@ -2380,7 +1904,7 @@ components:
       type: object
       description: |
         Public friend card. integrity and ability match GET /users/{userId}/scores.
-        Email, balance, and password are not included.
+        Email and password are not included.
         nickname is the display name, empty when unset, and is not unique.
         unread_count is only the pair's direct chat.
       required: [user_id, integrity, ability, since, unread_count]

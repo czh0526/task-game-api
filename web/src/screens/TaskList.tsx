@@ -2,25 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import type { ListTasksQuery, Task, TaskEmployment, TaskStatus } from "taskgame-client";
 import { isSignedIn } from "../client";
 import { useApp } from "../context";
-import { EMPLOYMENT_LABEL, PAYMENT_MODE_LABEL, STATUS_LABEL, formatCredits, formatError, isAbort } from "../format";
+import { EMPLOYMENT_LABEL, STATUS_LABEL, formatError, isAbort } from "../format";
 import { href, useRoute } from "../route";
 import { ErrorNote, Screen, StatusPill } from "../ui";
 
-const STATUSES: TaskStatus[] = ["draft", "open", "active", "in_review", "disputed", "settled", "cancelled"];
+const STATUSES: TaskStatus[] = ["open", "active", "in_review", "settled", "cancelled"];
 
 type Tab = "all" | "published" | "open" | "mine";
 
 function listQuery(
   status: "" | TaskStatus,
   employment: "" | TaskEmployment,
-  tab: Tab,
   cursor?: string,
 ): ListTasksQuery {
   const query: ListTasksQuery = { limit: 50 };
   if (cursor) query.cursor = cursor;
   if (status) query.status = status;
   if (employment) query.employment = employment;
-  if (tab === "open") query.assignable = "me";
   return query;
 }
 
@@ -50,7 +48,7 @@ export function TaskList() {
     setLoading(true);
     setError(null);
     client
-      .listTasks(listQuery(status, employment, tab), { signal: ac.signal })
+      .listTasks(listQuery(status, employment), { signal: ac.signal })
       .then((page) => {
         if (ac.signal.aborted || seq !== requestSeq.current) return;
         setItems(page.items);
@@ -73,7 +71,7 @@ export function TaskList() {
     setLoading(true);
     setError(null);
     try {
-      const page = await client.listTasks(listQuery(status, employment, tab, cursor));
+      const page = await client.listTasks(listQuery(status, employment, cursor));
       if (seq !== requestSeq.current) return;
       setItems((prev) => [...prev, ...page.items]);
       setNextCursor(page.next_cursor || null);
@@ -92,8 +90,8 @@ export function TaskList() {
       title="需求列表"
       lede={
         signedIn
-          ? "「可接任务」向服务端要 assignable=me。其他页签仍加载市场，再按雇主和参与关系在本地过滤。状态和用工筛选会传给 listTasks。"
-          : "公开浏览家政需求；状态和用工筛选会传给 listTasks。登录后可查看可接的单、我发布的和我参与的。"
+          ? "页签按雇主和参与关系在本地过滤；状态和用工筛选会传给 listTasks。"
+          : "公开浏览家政需求；状态和用工筛选会传给 listTasks。登录后可查看我发布的和我参与的。"
       }
     >
       <ErrorNote message={client ? error : clientError} />
@@ -163,9 +161,7 @@ export function TaskList() {
               </div>
               <h2>{task.title}</h2>
               <p className="meta">
-                <span>{formatCredits(task.payment.amount)}</span>
-                <span>{PAYMENT_MODE_LABEL[task.payment.mode] ?? task.payment.mode}</span>
-                <span className="en">{task.payment.mode}</span>
+                <span>{STATUS_LABEL[task.status]}</span>
                 <code className="mono">{task.id}</code>
               </p>
             </a>
@@ -185,14 +181,12 @@ export function TaskList() {
 }
 
 function matchesTab(task: Task, tab: Tab, userId: string): boolean {
-  if (tab === "all" || tab === "open") return true;
+  if (tab === "all") return true;
   if (tab === "published") return task.publisher_id === userId;
-  if (tab === "mine") {
-    return (task.executor_ids ?? []).includes(userId);
-  }
+  if (tab === "mine") return (task.executor_ids ?? []).includes(userId);
   if (task.publisher_id === userId) return false;
   if ((task.executor_ids ?? []).includes(userId)) return false;
-  return task.status === "open" && (task.executor_ids ?? []).length === 0;
+  return task.status === "open";
 }
 
 function relationLabel(task: Task, userId: string): string {

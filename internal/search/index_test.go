@@ -11,7 +11,7 @@ func TestMemoryTaskIndexFiltersAndOrders(t *testing.T) {
 	docs := []TaskDoc{
 		{ID: "tsk_1", Title: "写周报", Category: "文案", Keywords: []string{"写作"}, Status: "open", CreatedAt: "2026-11-20T10:00:00Z"},
 		{ID: "tsk_2", Title: "修 bug", Category: "开发", Keywords: []string{"golang"}, Status: "open", CreatedAt: "2026-11-21T10:00:00Z"},
-		{ID: "tsk_3", Title: "设计 logo", Category: "设计", Status: "draft", CreatedAt: "2026-11-22T10:00:00Z"},
+		{ID: "tsk_3", Title: "设计 logo", Category: "设计", Status: "open", CreatedAt: "2026-11-22T10:00:00Z"},
 	}
 	for _, d := range docs {
 		if err := idx.Upsert(ctx, d); err != nil {

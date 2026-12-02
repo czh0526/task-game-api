@@ -4,15 +4,10 @@ import (
 	"encoding/base64"
 	"strconv"
 	"strings"
-	"time"
 
 	"taskgame/internal/biz"
 	"taskgame/internal/model"
 )
-
-func hoursDuration(hours int) time.Duration {
-	return time.Duration(hours) * time.Hour
-}
 
 func contains(ss []string, s string) bool {
 	for _, x := range ss {
@@ -75,35 +70,3 @@ func decodeCursor(s string) (int, error) {
 }
 
 func trim(s string) string { return strings.TrimSpace(s) }
-
-func submissionCurrent(s model.Submission) bool {
-	return s.Status == "" || s.Status == submissionStatusCurrent
-}
-
-func currentSubmissions(subs []model.Submission) []model.Submission {
-	out := make([]model.Submission, 0, len(subs))
-	for _, s := range subs {
-		if submissionCurrent(s) {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func taskDisputed(t model.Task) bool {
-	return t.Status == model.StatusDisputed
-}
-
-func clearReview(t *model.Task) {
-	t.ReviewDeadline = nil
-}
-
-// armReview starts the review clock (default 72h) after a submission.
-func (e *Engine) armReview(t *model.Task) {
-	hours := t.Acceptance.ReviewHours
-	if hours <= 0 {
-		hours = defaultReviewHours
-	}
-	deadline := e.now().Add(hoursDuration(hours))
-	t.ReviewDeadline = &deadline
-}

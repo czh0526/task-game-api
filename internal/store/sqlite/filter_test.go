@@ -23,7 +23,6 @@ func seedFilterTasks(t *testing.T, st *sqlstore.DB) {
 			Status: model.StatusOpen, PublisherID: "usr_publisher",
 			Keywords:   []string{"design", "urgent"},
 			Attributes: model.TaskAttributes{Location: "Beijing", Latitude: f64(39.9042), Longitude: f64(116.4074), Urgency: model.UrgencyWithin3Days, Recurrence: model.RecurrenceOneTime, Employment: model.EmploymentFullTime, ExecutorRequirements: []string{"human", "experienced"}},
-			Payment:    model.Payment{Mode: model.PayOneShot, Amount: 500},
 			CreatedAt:  now, UpdatedAt: now,
 		},
 		{
@@ -31,14 +30,12 @@ func seedFilterTasks(t *testing.T, st *sqlstore.DB) {
 			Status: model.StatusOpen, PublisherID: "usr_publisher",
 			Keywords:   []string{"design"},
 			Attributes: model.TaskAttributes{Latitude: f64(31.2304), Longitude: f64(121.4737), Urgency: model.UrgencyWithinWeek, Employment: model.EmploymentPartTime, ExecutorRequirements: []string{"agent"}},
-			Payment:    model.Payment{Mode: model.PayOneShot, Amount: 800},
 			CreatedAt:  now.Add(time.Minute), UpdatedAt: now,
 		},
 		{
 			ID: "tsk_remote", Title: "Remote task", Description: "d",
 			Status: model.StatusOpen, PublisherID: "usr_publisher",
 			Attributes: model.TaskAttributes{Recurrence: model.RecurrenceWeekly},
-			Payment:    model.Payment{Mode: model.PayOneShot, Amount: 200},
 			CreatedAt:  now.Add(2 * time.Minute), UpdatedAt: now,
 		},
 	}
@@ -91,13 +88,6 @@ func TestTaskListFilters(t *testing.T) {
 	if got := ids(model.TaskFilter{ExecutorRequirement: "agent"}); len(got) != 1 || got[0] != "tsk_shanghai" {
 		t.Fatalf("executor requirement: %v", got)
 	}
-	if got := ids(model.TaskFilter{MinAmount: 500, MaxAmount: 800}); len(got) != 2 {
-		t.Fatalf("amount range: %v", got)
-	}
-	if got := ids(model.TaskFilter{Sort: "amount_asc"}); len(got) != 3 || got[0] != "tsk_remote" {
-		t.Fatalf("amount asc: %v", got)
-	}
-
 	// Beijing center: only the Beijing task within 50 km.
 	near := ids(model.TaskFilter{Latitude: f64(39.9042), Longitude: f64(116.4074), RadiusKm: 50, Sort: "distance_asc"})
 	if len(near) != 1 || near[0] != "tsk_beijing" {
@@ -138,7 +128,6 @@ func TestTaskEmploymentFilterNewValues(t *testing.T) {
 			ID: tc.id, Title: tc.id, Description: "d",
 			Status: model.StatusOpen, PublisherID: "usr_publisher",
 			Attributes: model.TaskAttributes{Employment: tc.employment},
-			Payment:    model.Payment{Mode: model.PayOneShot, Amount: 100},
 			CreatedAt:  now, UpdatedAt: now,
 		}
 		if err := st.Tasks().Insert(ctx, task); err != nil {
@@ -169,13 +158,13 @@ func TestTaskFullTextSearch(t *testing.T) {
 	tasks := []model.Task{
 		{ID: "tsk_title", Title: "Deliver a website", Description: "Build a landing page",
 			Status: model.StatusOpen, PublisherID: "usr_publisher", Keywords: []string{"design"},
-			Payment: model.Payment{Mode: model.PayOneShot, Amount: 100}, CreatedAt: now, UpdatedAt: now},
+			CreatedAt: now, UpdatedAt: now},
 		{ID: "tsk_desc", Title: "Write docs", Description: "Translate the manual to French",
 			Status: model.StatusOpen, PublisherID: "usr_publisher", Keywords: []string{"writing"},
-			Payment: model.Payment{Mode: model.PayOneShot, Amount: 100}, CreatedAt: now, UpdatedAt: now},
+			CreatedAt: now, UpdatedAt: now},
 		{ID: "tsk_kw", Title: "Fix bug", Description: "d",
 			Status: model.StatusOpen, PublisherID: "usr_publisher", Keywords: []string{"french"},
-			Payment: model.Payment{Mode: model.PayOneShot, Amount: 100}, CreatedAt: now, UpdatedAt: now},
+			CreatedAt: now, UpdatedAt: now},
 	}
 	for _, task := range tasks {
 		if err := st.Tasks().Insert(ctx, task); err != nil {

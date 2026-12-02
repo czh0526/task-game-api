@@ -116,11 +116,14 @@ func TestDirectChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	funded, err := eng.FundTask(ctx, "usr_a", &types.FundTaskReq{TaskId: task.Id})
-	if err != nil || funded.ChatId == nil {
-		t.Fatalf("fund %+v %v", funded, err)
+	if _, err := eng.AcceptTask(ctx, "usr_b", &types.AcceptTaskReq{TaskId: task.Id}); err != nil {
+		t.Fatalf("accept %v", err)
 	}
-	taskChat, err := eng.GetChat(ctx, "usr_a", *funded.ChatId)
+	taskChats, err := eng.ListChats(ctx, "usr_a", task.Id)
+	if err != nil || len(taskChats.Items) != 1 {
+		t.Fatalf("task chats %+v %v", taskChats, err)
+	}
+	taskChat, err := eng.GetChat(ctx, "usr_b", taskChats.Items[0].Id)
 	if err != nil || taskChat.Type != model.ChatTask || taskChat.TaskId == nil || *taskChat.TaskId != task.Id {
 		t.Fatalf("task chat %+v %v", taskChat, err)
 	}
@@ -131,7 +134,7 @@ func TestDirectChat(t *testing.T) {
 	if err != nil || len(listed.Items) != 1 || listed.Items[0].Type != model.ChatTask {
 		t.Fatalf("list %+v %v", listed, err)
 	}
-	if _, err := eng.PostMessage(ctx, "usr_a", &types.PostMessageReq{ChatId: taskChat.Id, Type: "text", Text: "task"}); err != nil {
+	if _, err := eng.PostMessage(ctx, "usr_b", &types.PostMessageReq{ChatId: taskChat.Id, Type: "text", Text: "task"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -318,17 +321,18 @@ func TestDirectUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	funded, err := eng.FundTask(ctx, "usr_a", &types.FundTaskReq{TaskId: task.Id})
-	if err != nil || funded.ChatId == nil {
-		t.Fatalf("fund %+v %v", funded, err)
-	}
 	if _, err := eng.AcceptTask(ctx, "usr_b", &types.AcceptTaskReq{TaskId: task.Id}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.PostMessage(ctx, "usr_a", &types.PostMessageReq{ChatId: *funded.ChatId, Type: "text", Text: "task"}); err != nil {
+	taskChats, err := eng.ListChats(ctx, "usr_a", task.Id)
+	if err != nil || len(taskChats.Items) != 1 {
+		t.Fatalf("task chats %+v %v", taskChats, err)
+	}
+	taskChatID := taskChats.Items[0].Id
+	if _, err := eng.PostMessage(ctx, "usr_b", &types.PostMessageReq{ChatId: taskChatID, Type: "text", Text: "task"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.MarkChatRead(ctx, "usr_b", &types.MarkChatReadReq{ChatId: *funded.ChatId}); err != nil {
+	if _, err := eng.MarkChatRead(ctx, "usr_b", &types.MarkChatReadReq{ChatId: taskChatID}); err != nil {
 		t.Fatal(err)
 	}
 	card = friendCard(t, mustFriends(t, eng, "usr_b"), "usr_a")

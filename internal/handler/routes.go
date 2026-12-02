@@ -117,58 +117,18 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/arbitrate",
-					Handler: task.ArbitrateTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
 					Path:    "/tasks/:taskId/cancel",
 					Handler: task.CancelTaskHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/tasks/:taskId/complete",
+					Handler: task.CompleteTaskHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/tasks/:taskId/confirm",
 					Handler: task.ConfirmTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/dispute",
-					Handler: task.DisputeTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/fund",
-					Handler: task.FundTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/tasks/:taskId/invites",
-					Handler: task.ListTaskInvitesHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/invites",
-					Handler: task.InviteTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPut,
-					Path:    "/tasks/:taskId/assignees",
-					Handler: task.SetAssigneesHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/resolve",
-					Handler: task.ResolveTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/revise",
-					Handler: task.ReviseTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/submit",
-					Handler: task.SubmitTaskHandler(serverCtx),
 				},
 			}...,
 		),
@@ -180,11 +140,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Middleware{serverCtx.Auth},
 			[]rest.Route{
 				{
-					Method:  http.MethodPost,
-					Path:    "/invites/:inviteId/decline",
-					Handler: user.DeclineInviteHandler(serverCtx),
-				},
-				{
 					Method:  http.MethodGet,
 					Path:    "/me",
 					Handler: user.GetMeHandler(serverCtx),
@@ -193,11 +148,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPatch,
 					Path:    "/me",
 					Handler: user.UpdateMeHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/me/invites",
-					Handler: user.ListMyInvitesHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPut,

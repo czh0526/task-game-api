@@ -15,7 +15,7 @@ import (
 
 var (
 	ErrNotFound     = errors.New("not found")
-	ErrInsufficient = errors.New("insufficient credits")
+	ErrInsufficient = errors.New("insufficient")
 	ErrConflict     = errors.New("conflict")
 	// ErrBusy means another transaction holds the row (MySQL SKIP LOCKED).
 	ErrBusy = errors.New("busy")
@@ -44,12 +44,9 @@ type SQLTx interface {
 type Repos interface {
 	Users() UserRepo
 	Tasks() TaskRepo
-	Submissions() SubmissionRepo
-	Escrow() EscrowRepo
 	Webhooks() WebhookRepo
 	Deliveries() DeliveryRepo
 	Chats() ChatRepo
-	Invites() InviteRepo
 	Friends() FriendRepo
 	Idem() IdemRepo
 }
@@ -57,7 +54,7 @@ type Repos interface {
 type UserRepo interface {
 	Ensure(ctx context.Context, id string, now time.Time) (model.User, error)
 	Get(ctx context.Context, id string) (model.User, error)
-	// InsertRegistered creates a password account. Email is unique. Balance is the store initial balance.
+	// InsertRegistered creates a password account. Email is unique.
 	InsertRegistered(ctx context.Context, id, email, passwordHash string, now time.Time) (model.User, error)
 	// GetByEmail returns the user and its password hash. ErrNotFound when the email is absent.
 	GetByEmail(ctx context.Context, email string) (model.User, error)
@@ -69,7 +66,6 @@ type UserRepo interface {
 	// GetAvatar returns the stored JPEG and its version. ErrNotFound when the
 	// user does not exist or has never uploaded an avatar.
 	GetAvatar(ctx context.Context, id string) (model.UserAvatar, error)
-	AddBalance(ctx context.Context, id string, delta int64) error
 	ApplyScore(ctx context.Context, id string, deltaIntegrity, deltaAbility int64) error
 	AddScoreEvent(ctx context.Context, ev model.ScoreEvent) error
 	ListScoreEvents(ctx context.Context, userID string, limit int) ([]model.ScoreEvent, error)
@@ -123,21 +119,6 @@ type TaskRepo interface {
 	Count(ctx context.Context, f model.TaskFilter) (int64, error)
 }
 
-type SubmissionRepo interface {
-	Insert(ctx context.Context, s model.Submission) error
-	ListByTask(ctx context.Context, taskID string) ([]model.Submission, error)
-	MarkStatus(ctx context.Context, id, status string) error
-}
-
-type EscrowRepo interface {
-	Insert(ctx context.Context, a model.EscrowAccount) error
-	Update(ctx context.Context, a model.EscrowAccount) error
-	InsertEntry(ctx context.Context, e model.EscrowEntry) error
-	GetByTask(ctx context.Context, taskID string) (model.EscrowAccount, error)
-	// LockByTask is GetByTask plus a row lock held until the transaction ends.
-	LockByTask(ctx context.Context, taskID string) (model.EscrowAccount, error)
-}
-
 type WebhookRepo interface {
 	Insert(ctx context.Context, w model.Webhook) error
 	ListByOwners(ctx context.Context, ownerIDs []string) ([]model.Webhook, error)
@@ -174,18 +155,6 @@ type ChatRepo interface {
 	CountUnread(ctx context.Context, userID, chatID string) (int64, error)
 	// AdvanceRead moves the cursor forward to rowid. It does not move backward.
 	AdvanceRead(ctx context.Context, userID, chatID string, rowid int64, now time.Time) error
-}
-
-type InviteRepo interface {
-	Upsert(ctx context.Context, inv model.Invite) error
-	Update(ctx context.Context, inv model.Invite) error
-	Get(ctx context.Context, id string) (model.Invite, error)
-	Find(ctx context.Context, taskID, userID string) (model.Invite, error)
-	ListByTask(ctx context.Context, taskID string) ([]model.Invite, error)
-	ListByUser(ctx context.Context, userID, status string) ([]model.Invite, error)
-	// DeleteByUser removes one user's invite from a task. Used when the publisher
-	// removes a user from the specific assignee list. Returns nil when no row matches.
-	DeleteByUser(ctx context.Context, taskID, userID string) error
 }
 
 // FriendRepo stores mutual friendships, directed requests, and personal groups.

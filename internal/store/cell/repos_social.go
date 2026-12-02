@@ -124,53 +124,6 @@ func (r *routingChatRepo) ListMessages(ctx context.Context, chatID string, limit
 	return r.s.cells[r.s.byKey(ctx, chatID, KindChat)].Chats().ListMessages(ctx, chatID, limit, offset)
 }
 
-// --------------------------------------------------------------- invite ----
-
-type routingInviteRepo struct{ s *Store }
-
-func (r *routingInviteRepo) Upsert(ctx context.Context, inv model.Invite) error {
-	i := r.s.byRequest(ctx)
-	if err := r.s.cells[i].Invites().Upsert(ctx, inv); err != nil {
-		return err
-	}
-	r.s.loc.Remember(inv.ID, i)
-	return nil
-}
-
-func (r *routingInviteRepo) Update(ctx context.Context, inv model.Invite) error {
-	return r.s.cells[r.s.byRequest(ctx)].Invites().Update(ctx, inv)
-}
-
-func (r *routingInviteRepo) Get(ctx context.Context, id string) (model.Invite, error) {
-	return firstOf(r.s, func(c store.Store) (model.Invite, error) {
-		return c.Invites().Get(ctx, id)
-	})
-}
-
-func (r *routingInviteRepo) Find(ctx context.Context, taskID, userID string) (model.Invite, error) {
-	return firstOf(r.s, func(c store.Store) (model.Invite, error) {
-		return c.Invites().Find(ctx, taskID, userID)
-	})
-}
-
-func (r *routingInviteRepo) ListByTask(ctx context.Context, taskID string) ([]model.Invite, error) {
-	return allOf(r.s, func(c store.Store) ([]model.Invite, error) {
-		return c.Invites().ListByTask(ctx, taskID)
-	})
-}
-
-func (r *routingInviteRepo) ListByUser(ctx context.Context, userID, status string) ([]model.Invite, error) {
-	return allOf(r.s, func(c store.Store) ([]model.Invite, error) {
-		return c.Invites().ListByUser(ctx, userID, status)
-	})
-}
-
-func (r *routingInviteRepo) DeleteByUser(ctx context.Context, taskID, userID string) error {
-	return broadcast(r.s, func(c store.Store) error {
-		return c.Invites().DeleteByUser(ctx, taskID, userID)
-	})
-}
-
 // --------------------------------------------------------------- friend ----
 
 // Friend rows are written in the caller's cell and may be queried by the peer,

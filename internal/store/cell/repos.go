@@ -13,16 +13,11 @@ import (
 
 // Store implements store.Repos. Each accessor returns a routing repository;
 // the actual cell is resolved per call from the request context.
-func (s *Store) Users() store.UserRepo { return &routingUserRepo{s} }
-func (s *Store) Tasks() store.TaskRepo { return &routingTaskRepo{s} }
-func (s *Store) Submissions() store.SubmissionRepo {
-	return &routingSubmissionRepo{s}
-}
-func (s *Store) Escrow() store.EscrowRepo       { return &routingEscrowRepo{s} }
+func (s *Store) Users() store.UserRepo          { return &routingUserRepo{s} }
+func (s *Store) Tasks() store.TaskRepo          { return &routingTaskRepo{s} }
 func (s *Store) Webhooks() store.WebhookRepo    { return &routingWebhookRepo{s} }
 func (s *Store) Deliveries() store.DeliveryRepo { return &routingDeliveryRepo{s} }
 func (s *Store) Chats() store.ChatRepo          { return &routingChatRepo{s} }
-func (s *Store) Invites() store.InviteRepo      { return &routingInviteRepo{s} }
 func (s *Store) Friends() store.FriendRepo      { return &routingFriendRepo{s} }
 func (s *Store) Idem() store.IdemRepo           { return &routingIdemRepo{s} }
 
@@ -101,10 +96,6 @@ func (r *routingUserRepo) SetAvatar(ctx context.Context, id string, jpeg []byte,
 
 func (r *routingUserRepo) GetAvatar(ctx context.Context, id string) (model.UserAvatar, error) {
 	return r.s.cells[r.s.byKey(ctx, id, KindUser)].Users().GetAvatar(ctx, id)
-}
-
-func (r *routingUserRepo) AddBalance(ctx context.Context, id string, delta int64) error {
-	return r.s.cells[r.s.byKey(ctx, id, KindUser)].Users().AddBalance(ctx, id, delta)
 }
 
 func (r *routingUserRepo) ApplyScore(ctx context.Context, id string, deltaIntegrity, deltaAbility int64) error {
@@ -336,14 +327,6 @@ func (r *routingTaskRepo) Count(ctx context.Context, f model.TaskFilter) (int64,
 func sortTasksGlobally(tasks []model.Task, f model.TaskFilter) {
 	less := func(a, b model.Task) bool {
 		switch f.Sort {
-		case "amount_asc":
-			if a.Payment.Amount != b.Payment.Amount {
-				return a.Payment.Amount < b.Payment.Amount
-			}
-		case "amount_desc":
-			if a.Payment.Amount != b.Payment.Amount {
-				return a.Payment.Amount > b.Payment.Amount
-			}
 		case "deadline_asc":
 			if !a.Acceptance.Deadline.Equal(b.Acceptance.Deadline) {
 				return a.Acceptance.Deadline.Before(b.Acceptance.Deadline)
@@ -377,46 +360,6 @@ func haversine(lat1, lon1, lat2, lon2 float64) float64 {
 	dlon := rad(lon2 - lon1)
 	a := math.Sin(dlat/2)*math.Sin(dlat/2) + math.Cos(rad(lat1))*math.Cos(rad(lat2))*math.Sin(dlon/2)*math.Sin(dlon/2)
 	return 2 * r * math.Asin(math.Sqrt(a))
-}
-
-// ------------------------------------------------------- submissions ----
-
-type routingSubmissionRepo struct{ s *Store }
-
-func (r *routingSubmissionRepo) Insert(ctx context.Context, sub model.Submission) error {
-	return r.s.cells[r.s.byKey(ctx, sub.TaskID, KindTask)].Submissions().Insert(ctx, sub)
-}
-
-func (r *routingSubmissionRepo) MarkStatus(ctx context.Context, id, status string) error {
-	return r.s.cells[r.s.byRequest(ctx)].Submissions().MarkStatus(ctx, id, status)
-}
-
-func (r *routingSubmissionRepo) ListByTask(ctx context.Context, taskID string) ([]model.Submission, error) {
-	return r.s.cells[r.s.byKey(ctx, taskID, KindTask)].Submissions().ListByTask(ctx, taskID)
-}
-
-// ------------------------------------------------------------ escrow ----
-
-type routingEscrowRepo struct{ s *Store }
-
-func (r *routingEscrowRepo) Insert(ctx context.Context, a model.EscrowAccount) error {
-	return r.s.cells[r.s.byKey(ctx, a.TaskID, KindTask)].Escrow().Insert(ctx, a)
-}
-
-func (r *routingEscrowRepo) Update(ctx context.Context, a model.EscrowAccount) error {
-	return r.s.cells[r.s.byKey(ctx, a.TaskID, KindTask)].Escrow().Update(ctx, a)
-}
-
-func (r *routingEscrowRepo) InsertEntry(ctx context.Context, e model.EscrowEntry) error {
-	return r.s.cells[r.s.byRequest(ctx)].Escrow().InsertEntry(ctx, e)
-}
-
-func (r *routingEscrowRepo) GetByTask(ctx context.Context, taskID string) (model.EscrowAccount, error) {
-	return r.s.cells[r.s.byKey(ctx, taskID, KindTask)].Escrow().GetByTask(ctx, taskID)
-}
-
-func (r *routingEscrowRepo) LockByTask(ctx context.Context, taskID string) (model.EscrowAccount, error) {
-	return r.s.cells[r.s.byKey(ctx, taskID, KindTask)].Escrow().LockByTask(ctx, taskID)
 }
 
 // ----------------------------------------------------------- webhook ----

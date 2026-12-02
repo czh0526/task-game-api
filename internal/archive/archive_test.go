@@ -65,8 +65,8 @@ func TestArchiverRejectsBadPolicy(t *testing.T) {
 }
 
 func TestLargeColumnsCoverKnownBlobs(t *testing.T) {
-	if len(LargeColumns) < 3 {
-		t.Fatal("expected avatar, payload and delivery body policies")
+	if len(LargeColumns) < 2 {
+		t.Fatal("expected avatar and delivery body policies")
 	}
 	for _, c := range LargeColumns {
 		if c.Table == "" || c.Column == "" || c.RefColumn == "" || c.MaxBytes <= 0 {

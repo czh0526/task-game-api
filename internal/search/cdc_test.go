@@ -19,11 +19,11 @@ func sampleChange(id, status string) Change {
 func TestMemoryChangeLogIdempotentAndReplay(t *testing.T) {
 	ctx := context.Background()
 	log := NewMemoryChangeLog()
-	if err := log.Append(ctx, sampleChange("tsk_1", "draft")); err != nil {
+	if err := log.Append(ctx, sampleChange("tsk_1", "open")); err != nil {
 		t.Fatal(err)
 	}
 	// Same content again must not duplicate.
-	_ = log.Append(ctx, sampleChange("tsk_1", "draft"))
+	_ = log.Append(ctx, sampleChange("tsk_1", "open"))
 	total, _, _ := log.Count(ctx)
 	if total != 1 {
 		t.Fatalf("total after duplicate append: %d", total)

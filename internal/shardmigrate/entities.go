@@ -13,7 +13,7 @@ var UserSpec = EntitySpec{
 	Tables: []EntityTable{
 		{
 			Name: "users", Columns: []string{
-				"id", "balance", "integrity", "ability", "created_at", "email",
+				"id", "integrity", "ability", "created_at", "email",
 				"password_hash", "nickname", "avatar", "avatar_updated_at", "avatar_ref",
 			},
 			Where: "id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
@@ -72,41 +72,12 @@ var TaskSpec = EntitySpec{
 		{
 			Name: "tasks", Columns: []string{
 				"id", "title", "description", "keywords", "attributes", "status",
-				"publisher_id", "payment_mode", "payment_amount", "payment_conditions",
-				"milestones", "acceptance_deadline", "acceptance_quality",
-				"acceptance_constraints", "review_hours", "assignee_policy",
-				"executor_ids", "review_deadline", "escrow_id", "dispute_reason", "cancel_reason",
-				"cancel_code", "cancelled_at", "chat_id", "funded_at", "start_deadline",
-				"resolve_json", "max_revisions", "created_at", "updated_at",
+				"publisher_id", "acceptance_deadline", "acceptance_quality",
+				"acceptance_constraints", "executor_ids", "review_deadline",
+				"cancel_reason", "cancel_code", "cancelled_at", "chat_id",
+				"created_at", "updated_at",
 			},
 			Where: "id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
-		},
-		{
-			Name: "submissions", Columns: []string{
-				"id", "task_id", "milestone_id", "executor_id", "payload", "payload_ref", "note",
-				"status", "created_at",
-			},
-			Where: "task_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
-		},
-		{
-			Name: "escrow_accounts", Columns: []string{"id", "task_id", "held", "frozen", "currency", "version"},
-			Where: "task_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
-		},
-		{
-			Name: "escrow_entries", Columns: []string{
-				"id", "escrow_id", "type", "amount", "to_user_id", "created_at",
-			},
-			// Escrow entries belong to the task that owns their account. The
-			// subquery is evaluated on the source before cleanup and on the
-			// target after accounts were copied, so both see the same set.
-			Where:   "escrow_id IN (SELECT id FROM escrow_accounts WHERE task_id = ?)",
-			OrderBy: "id", PK: []string{"id"}, Cleanup: true,
-		},
-		{
-			Name: "invites", Columns: []string{
-				"id", "task_id", "user_id", "status", "created_at", "updated_at",
-			},
-			Where: "task_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
 		},
 	},
 }

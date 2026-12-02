@@ -1,6 +1,6 @@
-// Single-task happy path against a running server. Same steps as scripts/smoke.sh
-// (create → idempotent replay → fund → accept → submit → confirm → settled,
-// then scores, webhook, and chat).
+// Single-task happy path against a running server:
+// create → idempotent replay → accept → complete → confirm → settled,
+// then scores, webhook, and chat.
 //
 //   cd sdk/ts
 //   npm run example:exclusive
@@ -19,18 +19,10 @@ const publisher = new TaskGameClient({
 });
 const executor = publisher.withAuth(apiKey(process.env.EXE_KEY ?? "dev-executor-key"));
 
-const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 /** @type {import("../dist/index.js").TaskCreate} */
 const body = {
   title: "Translate release notes",
   description: "Translate the v0.1 notes from Chinese to English.",
-  payment: { mode: "one_shot", amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" },
 };
 
 try {
@@ -46,10 +38,9 @@ try {
     throw new Error(`idempotency replay returned ${replay.id}`);
   }
 
-  await publisher.fundTask(created.id, { idempotencyKey: `fund-${idem}` });
-  await executor.acceptTask(created.id, {});
-  await executor.submitTask(created.id, { payload: { body: "translated" }, note: "done" });
-  await publisher.confirmTask(created.id, {});
+  await executor.acceptTask(created.id, { idempotencyKey: `accept-${idem}` });
+  await executor.completeTask(created.id, { idempotencyKey: `complete-${idem}` });
+  await publisher.confirmTask(created.id, { idempotencyKey: `confirm-${idem}` });
 
   const task = await publisher.getTask(created.id);
   if (task.status !== "settled") {
@@ -69,7 +60,7 @@ try {
       {
         task_id: task.id,
         status: task.status,
-        held: task.escrow?.held ?? null,
+        executor_ids: task.executor_ids ?? [],
         executor_ability: scores.ability,
         executor_integrity: scores.integrity,
         webhook_id: hook.id,

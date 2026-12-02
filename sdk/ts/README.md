@@ -31,9 +31,8 @@ Auth is one header. `apiKey(...)` sends `X-Api-Key`. `bearer(...)` sends `Author
 | --- | --- |
 | `X-Api-Key: dev-publisher-key` | `usr_publisher` |
 | `X-Api-Key: dev-executor-key` | `usr_executor` |
-| `X-Api-Key: dev-arbiter-key` | `usr_arbiter` |
 
-Mint a JWT with `make token` (`sub` is the user id) and pass the raw token to `bearer`. `register` and `login` are public and return that same HS256 token (`access_token`, `sub` is `user.id`). They do not send credentials already set on the client. `me()` reads the caller, including `nickname` and `is_arbiter` when the user is in `Escrow.ArbiterUserIds`. `updateMe({ nickname })` sets that display name. Passwords are 8 to 72 bytes; the server stores bcrypt.
+Mint a JWT with `make token` (`sub` is the user id) and pass the raw token to `bearer`. `register` and `login` are public and return that same HS256 token (`access_token`, `sub` is `user.id`). They do not send credentials already set on the client. `me()` reads the caller, including `nickname`. `updateMe({ nickname })` sets that display name. Passwords are 8 to 72 bytes; the server stores bcrypt.
 
 ```ts
 import { TaskGameClient, bearer } from "taskgame-client";
@@ -57,19 +56,12 @@ const publisher = new TaskGameClient({
   auth: apiKey("dev-publisher-key"),
 });
 
-const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 try {
   const task = await publisher.createTask(
     {
       title: "Translate release notes",
       description: "Translate the v0.1 notes from Chinese to English.",
-      payment: { mode: "one_shot", amount: 500 },
-      acceptance: {
-        deadline,
-        quality: "Meets the written acceptance bar",
-        review_hours: 72,
-      },
-      assignee_policy: { type: "open" },
+      keywords: ["translation", "release"],
     },
     { idempotencyKey: "create-1" },
   );
@@ -90,7 +82,7 @@ Runnable path (matches `scripts/smoke.sh`): `npm run example:exclusive`.
 
 `createChat({ type: "direct", user_id })` returns the one direct chat for that friend pair (201, same id on a later call). `createChat({ member_ids })` still creates a group chat. Chat responses include `type`: `task`, `direct`, or `group`.
 
-Confirm needs no extra parameters. Webhook `X-Signature` is hex HMAC-SHA256 of the raw body; verify it with `verifyWebhookSignature`. Details and Chinese text are in [`docs/client-ts.md`](../../docs/client-ts.md).
+Accept, complete, confirm, and cancel take no extra parameters. Webhook `X-Signature` is hex HMAC-SHA256 of the raw body; verify it with `verifyWebhookSignature`. Details and Chinese text are in [`docs/client-ts.md`](../../docs/client-ts.md).
 
 ## 安装
 
@@ -132,4 +124,4 @@ const me = await publisher.me();
 
 写操作用 `idempotencyKey` 发送 `Idempotency-Key`。同一把 key、同一请求会重放已保存的响应。同一把 key、不同请求抛出 `IdempotencyConflictError`（HTTP 409，`idempotency_conflict`）。
 
-可运行的通用流程与 `scripts/smoke.sh` 一致：`npm run example:exclusive`。确认不需要额外参数。Webhook 的 `X-Signature` 是原始 body 的 HMAC-SHA256 十六进制，用 `verifyWebhookSignature` 校验。中英步骤见 [`docs/client-ts.md`](../../docs/client-ts.md)。
+可运行的通用流程与 `scripts/smoke.sh` 一致：`npm run example:exclusive`。接受、完成、确认和取消都不带请求体。Webhook 的 `X-Signature` 是原始 body 的 HMAC-SHA256 十六进制，用 `verifyWebhookSignature` 校验。中英步骤见 [`docs/client-ts.md`](../../docs/client-ts.md)。

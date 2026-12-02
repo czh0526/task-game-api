@@ -23,7 +23,7 @@ type userRepo struct {
 }
 
 func (r *userRepo) Ensure(ctx context.Context, id string, now time.Time) (model.User, error) {
-	_, err := r.q.ExecContext(ctx, r.d.UserInsertIgnore(), id, r.initial, model.FormatTime(now))
+	_, err := r.q.ExecContext(ctx, r.d.UserInsertIgnore(), id, model.FormatTime(now))
 	if err != nil {
 		return model.User{}, err
 	}
@@ -34,9 +34,9 @@ func (r *userRepo) Get(ctx context.Context, id string) (model.User, error) {
 	var u model.User
 	var created string
 	err := r.q.QueryRowContext(ctx, `
-		SELECT id, balance, integrity, ability, created_at, COALESCE(email, ''), COALESCE(nickname, '')
+		SELECT id, integrity, ability, created_at, COALESCE(email, ''), COALESCE(nickname, '')
 		FROM users WHERE id = ?`, id).
-		Scan(&u.ID, &u.Balance, &u.Integrity, &u.Ability, &created, &u.Email, &u.Nickname)
+		Scan(&u.ID, &u.Integrity, &u.Ability, &created, &u.Email, &u.Nickname)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.User{}, store.ErrNotFound
 	}
@@ -64,9 +64,9 @@ func (r *userRepo) GetByEmailWHEREID(ctx context.Context, id string) (model.User
 	var created string
 	var hash sql.NullString
 	err := r.q.QueryRowContext(ctx, `
-		SELECT id, balance, integrity, ability, created_at, COALESCE(email, ''), COALESCE(nickname, ''), password_hash
+		SELECT id, integrity, ability, created_at, COALESCE(email, ''), COALESCE(nickname, ''), password_hash
 		FROM users WHERE id = ?`, id).
-		Scan(&u.ID, &u.Balance, &u.Integrity, &u.Ability, &created, &u.Email, &u.Nickname, &hash)
+		Scan(&u.ID, &u.Integrity, &u.Ability, &created, &u.Email, &u.Nickname, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.User{}, store.ErrNotFound
 	}
@@ -83,9 +83,9 @@ func (r *userRepo) GetByEmailWHEREID(ctx context.Context, id string) (model.User
 
 func (r *userRepo) InsertRegistered(ctx context.Context, id, email, passwordHash string, now time.Time) (model.User, error) {
 	_, err := r.q.ExecContext(ctx, `
-		INSERT INTO users (id, balance, integrity, ability, created_at, email, password_hash)
-		VALUES (?, ?, 0, 0, ?, ?, ?)`,
-		id, r.initial, model.FormatTime(now), email, passwordHash)
+		INSERT INTO users (id, integrity, ability, created_at, email, password_hash)
+		VALUES (?, 0, 0, ?, ?, ?)`,
+		id, model.FormatTime(now), email, passwordHash)
 	if err != nil {
 		if r.d.IsEmailConflict(err) {
 			return model.User{}, store.ErrConflict
@@ -100,9 +100,9 @@ func (r *userRepo) GetByEmail(ctx context.Context, email string) (model.User, er
 	var created string
 	var hash sql.NullString
 	err := r.q.QueryRowContext(ctx, `
-		SELECT id, balance, integrity, ability, created_at, COALESCE(email, ''), COALESCE(nickname, ''), password_hash
+		SELECT id, integrity, ability, created_at, COALESCE(email, ''), COALESCE(nickname, ''), password_hash
 		FROM users WHERE email = ?`, email).
-		Scan(&u.ID, &u.Balance, &u.Integrity, &u.Ability, &created, &u.Email, &u.Nickname, &hash)
+		Scan(&u.ID, &u.Integrity, &u.Ability, &created, &u.Email, &u.Nickname, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.User{}, store.ErrNotFound
 	}
@@ -206,22 +206,6 @@ func (r *userRepo) GetAvatar(ctx context.Context, id string) (model.UserAvatar, 
 	return model.UserAvatar{UserID: id, Data: data, UpdatedAt: updated}, nil
 }
 
-func (r *userRepo) AddBalance(ctx context.Context, id string, delta int64) error {
-	res, err := r.q.ExecContext(ctx, `
-		UPDATE users SET balance = balance + ? WHERE id = ? AND balance + ? >= 0`, delta, id, delta)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return store.ErrInsufficient
-	}
-	return nil
-}
-
 func (r *userRepo) ApplyScore(ctx context.Context, id string, deltaIntegrity, deltaAbility int64) error {
 	res, err := r.q.ExecContext(ctx, `
 		UPDATE users SET integrity = integrity + ?, ability = ability + ? WHERE id = ?`,
@@ -280,7 +264,7 @@ type taskRepo struct {
 	d Dialect
 }
 
-const taskCols = `id, title, description, keywords, attributes, status, publisher_id, payment_mode, payment_amount, payment_conditions, milestones, acceptance_deadline, acceptance_quality, acceptance_constraints, review_hours, assignee_policy, executor_ids, review_deadline, escrow_id, dispute_reason, cancel_reason, cancel_code, cancelled_at, chat_id, funded_at, start_deadline, resolve_json, max_revisions, created_at, updated_at`
+const taskCols = `id, title, description, keywords, attributes, status, publisher_id, acceptance_deadline, acceptance_quality, acceptance_constraints, executor_ids, review_deadline, cancel_reason, cancel_code, cancelled_at, chat_id, created_at, updated_at`
 
 func (r *taskRepo) Insert(ctx context.Context, t model.Task) error {
 	args, err := taskArgs(t)
@@ -296,7 +280,7 @@ func (r *taskRepo) Update(ctx context.Context, t model.Task) error {
 	if err != nil {
 		return err
 	}
-	sets := make([]string, 0, 23)
+	sets := make([]string, 0, 18)
 	for _, name := range strings.Split(taskCols, ", ")[1:] {
 		sets = append(sets, name+" = ?")
 	}
@@ -449,14 +433,6 @@ func (r *taskRepo) taskWhere(f model.TaskFilter) (string, []any) {
 		q += r.d.ExecutorReqSQL()
 		args = append(args, f.ExecutorRequirement)
 	}
-	if f.MinAmount > 0 {
-		q += ` AND payment_amount >= ?`
-		args = append(args, f.MinAmount)
-	}
-	if f.MaxAmount > 0 {
-		q += ` AND payment_amount <= ?`
-		args = append(args, f.MaxAmount)
-	}
 	if f.Latitude != nil && f.Longitude != nil {
 		q += ` AND ` + r.d.AttrExpr("$.latitude") + ` IS NOT NULL`
 		q += ` AND ` + r.d.AttrExpr("$.longitude") + ` IS NOT NULL`
@@ -468,10 +444,6 @@ func (r *taskRepo) taskWhere(f model.TaskFilter) (string, []any) {
 
 func (r *taskRepo) taskOrderBy(f model.TaskFilter) (string, []any) {
 	switch f.Sort {
-	case "amount_asc":
-		return ` ORDER BY payment_amount ASC, created_at DESC, id DESC`, nil
-	case "amount_desc":
-		return ` ORDER BY payment_amount DESC, created_at DESC, id DESC`, nil
 	case "deadline_asc":
 		return ` ORDER BY acceptance_deadline ASC, created_at DESC, id DESC`, nil
 	case "distance_asc":
@@ -520,23 +492,22 @@ type scanner interface {
 
 func scanTask(s scanner) (model.Task, error) {
 	var t model.Task
-	var conditions, milestones, constraints, policy, executors, created, updated, deadline string
-	var keywordsJSON, attributesJSON, resolveJSON string
-	var review, cancelled, funded, startBy sql.NullString
-	var reviewHours, maxRevisions int
+	var constraints, executors, created, updated, deadline string
+	var keywordsJSON, attributesJSON string
+	var review, cancelled sql.NullString
 	err := s.Scan(
 		&t.ID, &t.Title, &t.Description, &keywordsJSON, &attributesJSON, &t.Status, &t.PublisherID,
-		&t.Payment.Mode, &t.Payment.Amount, &conditions, &milestones,
-		&deadline, &t.Acceptance.Quality, &constraints, &reviewHours,
-		&policy, &executors, &review, &t.EscrowID, &t.DisputeReason,
-		&t.CancelReason, &t.CancelCode, &cancelled, &t.ChatID, &funded, &startBy,
-		&resolveJSON, &maxRevisions, &created, &updated,
+		&deadline, &t.Acceptance.Quality, &constraints,
+		&executors, &review, &t.CancelReason, &t.CancelCode, &cancelled, &t.ChatID,
+		&created, &updated,
 	)
 	if err != nil {
 		return model.Task{}, err
 	}
-	t.Acceptance.ReviewHours = reviewHours
-	t.Acceptance.MaxRevisions = maxRevisions
+	t.Acceptance.Constraints, err = unmarshalSlice[string](constraints)
+	if err != nil {
+		return model.Task{}, err
+	}
 	t.Keywords, err = unmarshalSlice[string](keywordsJSON)
 	if err != nil {
 		return model.Task{}, err
@@ -549,27 +520,9 @@ func scanTask(s scanner) (model.Task, error) {
 	if t.Attributes.ExecutorRequirements == nil {
 		t.Attributes.ExecutorRequirements = []string{}
 	}
-	t.Payment.Conditions, err = unmarshalSlice[string](conditions)
-	if err != nil {
-		return model.Task{}, err
-	}
-	t.Payment.Milestones, err = unmarshalSlice[model.Milestone](milestones)
-	if err != nil {
-		return model.Task{}, err
-	}
-	t.Acceptance.Constraints, err = unmarshalSlice[string](constraints)
-	if err != nil {
-		return model.Task{}, err
-	}
 	t.ExecutorIDs, err = unmarshalSlice[string](executors)
 	if err != nil {
 		return model.Task{}, err
-	}
-	if err := json.Unmarshal([]byte(policy), &t.AssigneePolicy); err != nil {
-		return model.Task{}, err
-	}
-	if t.AssigneePolicy.UserIDs == nil {
-		t.AssigneePolicy.UserIDs = []string{}
 	}
 	t.Acceptance.Deadline, err = model.ParseTime(deadline)
 	if err != nil {
@@ -585,19 +538,6 @@ func scanTask(s scanner) (model.Task, error) {
 	t.CancelledAt, err = parseNullTime(cancelled)
 	if err != nil {
 		return model.Task{}, err
-	}
-	t.FundedAt, err = parseNullTime(funded)
-	if err != nil {
-		return model.Task{}, err
-	}
-	t.StartDeadline, err = parseNullTime(startBy)
-	if err != nil {
-		return model.Task{}, err
-	}
-	if resolveJSON != "" && resolveJSON != "null" {
-		if err := json.Unmarshal([]byte(resolveJSON), &t.Resolve); err != nil {
-			return model.Task{}, err
-		}
 	}
 	t.CreatedAt, err = model.ParseTime(created)
 	if err != nil {
@@ -622,22 +562,7 @@ func taskArgs(t model.Task) ([]any, error) {
 	if string(attributesJSON) == "null" {
 		attributesJSON = []byte("{}")
 	}
-	conditions, err := jsonText(nilSlice(t.Payment.Conditions))
-	if err != nil {
-		return nil, err
-	}
-	milestones, err := jsonText(nilMilestones(t.Payment.Milestones))
-	if err != nil {
-		return nil, err
-	}
 	constraints, err := jsonText(nilSlice(t.Acceptance.Constraints))
-	if err != nil {
-		return nil, err
-	}
-	if t.AssigneePolicy.UserIDs == nil {
-		t.AssigneePolicy.UserIDs = []string{}
-	}
-	policy, err := json.Marshal(t.AssigneePolicy)
 	if err != nil {
 		return nil, err
 	}
@@ -649,21 +574,10 @@ func taskArgs(t model.Task) ([]any, error) {
 	if t.ReviewDeadline != nil {
 		review = model.FormatTime(*t.ReviewDeadline)
 	}
-	resolveJSON, err := json.Marshal(t.Resolve)
-	if err != nil {
-		return nil, err
-	}
-	if string(resolveJSON) == "null" || string(resolveJSON) == "{}" {
-		resolveJSON = []byte("{}")
-	}
 	return []any{
 		t.ID, t.Title, t.Description, keywordsJSON, string(attributesJSON), t.Status, t.PublisherID,
-		t.Payment.Mode, t.Payment.Amount, conditions, milestones,
-		model.FormatTime(t.Acceptance.Deadline), t.Acceptance.Quality, constraints, t.Acceptance.ReviewHours,
-		string(policy), executors, review, t.EscrowID, t.DisputeReason,
-		t.CancelReason, t.CancelCode, formatNullTime(t.CancelledAt), t.ChatID,
-		formatNullTime(t.FundedAt), formatNullTime(t.StartDeadline),
-		string(resolveJSON), t.Acceptance.MaxRevisions,
+		model.FormatTime(t.Acceptance.Deadline), t.Acceptance.Quality, constraints,
+		executors, review, t.CancelReason, t.CancelCode, formatNullTime(t.CancelledAt), t.ChatID,
 		model.FormatTime(t.CreatedAt), model.FormatTime(t.UpdatedAt),
 	}, nil
 }
@@ -691,194 +605,6 @@ func nilSlice(s []string) []string {
 		return []string{}
 	}
 	return s
-}
-
-func nilMilestones(s []model.Milestone) []model.Milestone {
-	if s == nil {
-		return []model.Milestone{}
-	}
-	return s
-}
-
-type submissionRepo struct {
-	q     querier
-	blobs LargeValueStore
-}
-
-func (r *submissionRepo) Insert(ctx context.Context, s model.Submission) error {
-	payload := string(s.Payload)
-	if payload == "" {
-		payload = "{}"
-	}
-	// Large payloads go to the blob tier. The inline column keeps '{}' so a
-	// legacy reader (or one without the blob tier configured) still gets valid
-	// JSON rather than a dangling ref it cannot resolve.
-	ref := ""
-	if r.blobs != nil && len(payload) > LargePayloadThreshold {
-		var err error
-		ref, err = r.blobs.Put(ctx, "submission:"+s.ID, []byte(payload))
-		if err != nil {
-			return err
-		}
-		payload = "{}"
-	}
-	status := s.Status
-	if status == "" {
-		status = "current"
-	}
-	_, err := r.q.ExecContext(ctx, `
-		INSERT INTO submissions (id, task_id, milestone_id, executor_id, payload, payload_ref, note, status, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		s.ID, s.TaskID, s.MilestoneID, s.ExecutorID, payload, ref, s.Note, status, model.FormatTime(s.CreatedAt))
-	return err
-}
-
-func (r *submissionRepo) MarkStatus(ctx context.Context, id, status string) error {
-	res, err := r.q.ExecContext(ctx, `UPDATE submissions SET status = ? WHERE id = ?`, status, id)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return store.ErrNotFound
-	}
-	return nil
-}
-
-func (r *submissionRepo) ListByTask(ctx context.Context, taskID string) ([]model.Submission, error) {
-	rows, err := r.q.QueryContext(ctx, `
-		SELECT id, task_id, milestone_id, executor_id, payload, COALESCE(payload_ref, ''), note, status, created_at
-		FROM submissions WHERE task_id = ? ORDER BY created_at ASC, id ASC`, taskID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []model.Submission
-	for rows.Next() {
-		var s model.Submission
-		var payload, ref, created string
-		if err := rows.Scan(&s.ID, &s.TaskID, &s.MilestoneID, &s.ExecutorID, &payload, &ref, &s.Note, &s.Status, &created); err != nil {
-			return nil, err
-		}
-		if s.Status == "" {
-			s.Status = "current"
-		}
-		// The ref is authoritative: when present, the inline payload is '{}'.
-		// Fall back to inline for legacy rows written before externalization.
-		if ref != "" {
-			if r.blobs == nil {
-				return nil, fmt.Errorf("store: submission %s has payload ref %q but no blob store configured", s.ID, ref)
-			}
-			big, gerr := r.blobs.Get(ctx, ref)
-			if gerr != nil {
-				return nil, gerr
-			}
-			payload = string(big)
-		}
-		s.Payload = json.RawMessage(payload)
-		s.CreatedAt, err = model.ParseTime(created)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	if out == nil {
-		out = []model.Submission{}
-	}
-	return out, rows.Err()
-}
-
-type escrowRepo struct {
-	q querier
-	d Dialect
-}
-
-func (r *escrowRepo) Insert(ctx context.Context, a model.EscrowAccount) error {
-	_, err := r.q.ExecContext(ctx, `
-		INSERT INTO escrow_accounts (id, task_id, held, frozen, currency, version) VALUES (?, ?, ?, ?, ?, ?)`,
-		a.ID, a.TaskID, a.Held, a.Frozen, a.Currency, a.Version)
-	return err
-}
-
-func (r *escrowRepo) Update(ctx context.Context, a model.EscrowAccount) error {
-	res, err := r.q.ExecContext(ctx, `
-		UPDATE escrow_accounts SET held = ?, frozen = ?, version = version + 1
-		WHERE id = ? AND version = ?`, a.Held, a.Frozen, a.ID, a.Version)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		var one int
-		err := r.q.QueryRowContext(ctx, `SELECT 1 FROM escrow_accounts WHERE id = ?`, a.ID).Scan(&one)
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		return store.ErrConflict
-	}
-	return nil
-}
-
-func (r *escrowRepo) InsertEntry(ctx context.Context, e model.EscrowEntry) error {
-	_, err := r.q.ExecContext(ctx, `
-		INSERT INTO escrow_entries (id, escrow_id, type, amount, to_user_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)`,
-		e.ID, e.EscrowID, e.Type, e.Amount, e.ToUserID, model.FormatTime(e.CreatedAt))
-	return err
-}
-
-func (r *escrowRepo) GetByTask(ctx context.Context, taskID string) (model.EscrowAccount, error) {
-	return r.getByTask(ctx, taskID, LockNone)
-}
-
-// LockByTask reads the escrow row and holds it until the transaction ends.
-func (r *escrowRepo) LockByTask(ctx context.Context, taskID string) (model.EscrowAccount, error) {
-	return r.getByTask(ctx, taskID, LockUpdate)
-}
-
-func (r *escrowRepo) getByTask(ctx context.Context, taskID string, mode LockMode) (model.EscrowAccount, error) {
-	var a model.EscrowAccount
-	err := r.q.QueryRowContext(ctx, `
-		SELECT id, task_id, held, frozen, currency, version FROM escrow_accounts WHERE task_id = ?`+r.d.LockSuffix(mode), taskID).
-		Scan(&a.ID, &a.TaskID, &a.Held, &a.Frozen, &a.Currency, &a.Version)
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.EscrowAccount{}, store.ErrNotFound
-	}
-	if err != nil {
-		return model.EscrowAccount{}, err
-	}
-	rows, err := r.q.QueryContext(ctx, `
-		SELECT id, escrow_id, type, amount, to_user_id, created_at
-		FROM escrow_entries WHERE escrow_id = ? ORDER BY created_at ASC, id ASC`, a.ID)
-	if err != nil {
-		return model.EscrowAccount{}, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var e model.EscrowEntry
-		var created string
-		if err := rows.Scan(&e.ID, &e.EscrowID, &e.Type, &e.Amount, &e.ToUserID, &created); err != nil {
-			return model.EscrowAccount{}, err
-		}
-		e.CreatedAt, err = model.ParseTime(created)
-		if err != nil {
-			return model.EscrowAccount{}, err
-		}
-		a.Entries = append(a.Entries, e)
-	}
-	if a.Entries == nil {
-		a.Entries = []model.EscrowEntry{}
-	}
-	return a, rows.Err()
 }
 
 type webhookRepo struct{ q querier }
@@ -1411,107 +1137,6 @@ func (r *chatRepo) ListMessages(ctx context.Context, chatID string, limit, offse
 		out = []model.Message{}
 	}
 	return out, rows.Err()
-}
-
-type inviteRepo struct {
-	q querier
-	d Dialect
-}
-
-func (r *inviteRepo) Upsert(ctx context.Context, inv model.Invite) error {
-	_, err := r.q.ExecContext(ctx, r.d.InviteUpsert(),
-		inv.ID, inv.TaskID, inv.UserID, inv.Status, model.FormatTime(inv.CreatedAt), model.FormatTime(inv.UpdatedAt))
-	return err
-}
-
-func (r *inviteRepo) Update(ctx context.Context, inv model.Invite) error {
-	res, err := r.q.ExecContext(ctx, `UPDATE invites SET status = ?, updated_at = ? WHERE id = ?`,
-		inv.Status, model.FormatTime(inv.UpdatedAt), inv.ID)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return store.ErrNotFound
-	}
-	return nil
-}
-
-func (r *inviteRepo) Get(ctx context.Context, id string) (model.Invite, error) {
-	row := r.q.QueryRowContext(ctx, `SELECT id, task_id, user_id, status, created_at, updated_at FROM invites WHERE id = ?`, id)
-	inv, err := scanInvite(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.Invite{}, store.ErrNotFound
-	}
-	return inv, err
-}
-
-func (r *inviteRepo) Find(ctx context.Context, taskID, userID string) (model.Invite, error) {
-	row := r.q.QueryRowContext(ctx, `
-		SELECT id, task_id, user_id, status, created_at, updated_at
-		FROM invites WHERE task_id = ? AND user_id = ?`, taskID, userID)
-	inv, err := scanInvite(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.Invite{}, store.ErrNotFound
-	}
-	return inv, err
-}
-
-func (r *inviteRepo) ListByTask(ctx context.Context, taskID string) ([]model.Invite, error) {
-	return r.listInvites(ctx, `SELECT id, task_id, user_id, status, created_at, updated_at FROM invites WHERE task_id = ? ORDER BY created_at ASC, id ASC`, taskID)
-}
-
-func (r *inviteRepo) ListByUser(ctx context.Context, userID, status string) ([]model.Invite, error) {
-	if status == "" {
-		return r.listInvites(ctx, `SELECT id, task_id, user_id, status, created_at, updated_at FROM invites WHERE user_id = ? ORDER BY created_at DESC, id DESC`, userID)
-	}
-	return r.listInvites(ctx, `SELECT id, task_id, user_id, status, created_at, updated_at FROM invites WHERE user_id = ? AND status = ? ORDER BY created_at DESC, id DESC`, userID, status)
-}
-
-func (r *inviteRepo) DeleteByUser(ctx context.Context, taskID, userID string) error {
-	_, err := r.q.ExecContext(ctx, `DELETE FROM invites WHERE task_id = ? AND user_id = ?`, taskID, userID)
-	return err
-}
-
-func (r *inviteRepo) listInvites(ctx context.Context, query string, args ...any) ([]model.Invite, error) {
-	rows, err := r.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []model.Invite
-	for rows.Next() {
-		inv, err := scanInvite(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, inv)
-	}
-	if out == nil {
-		out = []model.Invite{}
-	}
-	return out, rows.Err()
-}
-
-func scanInvite(s scanner) (model.Invite, error) {
-	var inv model.Invite
-	var created, updated string
-	if err := s.Scan(&inv.ID, &inv.TaskID, &inv.UserID, &inv.Status, &created, &updated); err != nil {
-		return model.Invite{}, err
-	}
-	var err error
-	inv.CreatedAt, err = model.ParseTime(created)
-	if err != nil {
-		return model.Invite{}, err
-	}
-	inv.UpdatedAt, err = model.ParseTime(updated)
-	if err != nil {
-		return model.Invite{}, err
-	}
-	return inv, nil
 }
 
 type idemRepo struct {

@@ -35,9 +35,6 @@ export class ConflictError extends TaskGameError {}
 /** 409 failed_precondition */
 export class FailedPreconditionError extends TaskGameError {}
 
-/** 409 insufficient_credits */
-export class InsufficientCreditsError extends TaskGameError {}
-
 /**
  * 409 idempotency_conflict.
  * The same Idempotency-Key was sent again with a different request.
@@ -54,7 +51,6 @@ const ERROR_TYPES: Record<string, new (status: number, code: string, message: st
   not_found: NotFoundError,
   conflict: ConflictError,
   failed_precondition: FailedPreconditionError,
-  insufficient_credits: InsufficientCreditsError,
   idempotency_conflict: IdempotencyConflictError,
   unavailable: UnavailableError,
 };

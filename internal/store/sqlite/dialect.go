@@ -15,8 +15,8 @@ func (dialect) Name() string { return "sqlite" }
 
 func (dialect) UserInsertIgnore() string {
 	return `
-		INSERT INTO users (id, balance, integrity, ability, created_at)
-		VALUES (?, ?, 0, 0, ?)
+		INSERT INTO users (id, integrity, ability, created_at)
+		VALUES (?, 0, 0, ?)
 		ON CONFLICT(id) DO NOTHING`
 }
 
@@ -32,13 +32,8 @@ func (dialect) ChatReadUpsert() string {
 			END`
 }
 
-func (dialect) InviteUpsert() string {
-	return `
-		INSERT INTO invites (id, task_id, user_id, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(task_id, user_id) DO UPDATE SET
-			status = excluded.status, updated_at = excluded.updated_at`
-}
+// InviteUpsert is retained only to satisfy sqlstore.Dialect; invites are gone.
+func (dialect) InviteUpsert() string { return "" }
 
 func (dialect) MembershipUpsert() string {
 	return `

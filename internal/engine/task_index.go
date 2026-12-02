@@ -10,11 +10,10 @@ import (
 
 // indexQuery maps the store filter onto an index query. It returns ok=false
 // when the filter uses an attribute the denormalized index cannot express
-// (distance, amount range, urgency/recurrence/employment/executor requirements), so the
+// (distance, urgency/recurrence/employment/executor requirements), so the
 // caller falls back to the authoritative store scan.
 func indexQuery(f model.TaskFilter) (search.Query, bool) {
 	if f.Latitude != nil || f.Longitude != nil || f.RadiusKm > 0 ||
-		f.MinAmount > 0 || f.MaxAmount > 0 ||
 		f.Urgency != "" || f.Recurrence != "" || f.Employment != "" || f.ExecutorRequirement != "" {
 		return search.Query{}, false
 	}

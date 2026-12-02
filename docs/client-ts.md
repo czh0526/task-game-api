@@ -17,7 +17,6 @@ Development keys (`etc/taskgame.yaml`):
 | --- | --- |
 | `X-Api-Key: dev-publisher-key` | `usr_publisher` |
 | `X-Api-Key: dev-executor-key` | `usr_executor` |
-| `X-Api-Key: dev-arbiter-key` | `usr_arbiter` |
 
 `make token` (or `make token USER_ID=usr_executor`) prints an HS256 JWT. `sub` is the user id.
 
@@ -34,9 +33,9 @@ Development keys (`etc/taskgame.yaml`):
 - `http://127.0.0.1:8891` — 进程 origin
 - `http://127.0.0.1:8891/v1` — OpenAPI server URL
 
-客户端会把末尾的 `/v1` 当成协议前缀。`health()` 请求 `{origin}/health`。其余方法请求 `{origin}/v1/...`。注册、创建任务、webhook、会话、消息成功时是 **201**，其他成功是 **200**。除 `/health`、`GET /v1/tasks`、`POST /v1/register`、`POST /v1/login` 外都要鉴权；`GET /v1/tasks?assignable=me` 仍需鉴权。
+客户端会把末尾的 `/v1` 当成协议前缀。`health()` 请求 `{origin}/health`。其余方法请求 `{origin}/v1/...`。注册、创建任务、webhook、会话、消息成功时是 **201**，其他成功是 **200**。除 `/health`、`GET /v1/tasks`、`POST /v1/register`、`POST /v1/login` 外都要鉴权。
 
-`GET /v1/tasks` 支持 `q`（对标题、描述、关键字做不区分大小写的全文检索），并可组合 `keyword`、`urgency`、`recurrence`、`executor_requirement`、`min_amount`/`max_amount`、`latitude`/`longitude`/`radius_km`、`sort`。所有筛选都在服务端分页前完成，返回的 `total` 是过滤后的命中总数（忽略分页），因此上万条任务也不会被单页截断。
+`GET /v1/tasks` 支持 `q`（对标题、描述、关键字做不区分大小写的全文检索），并可组合 `keyword`、`urgency`、`recurrence`、`employment`、`executor_requirement`、`latitude`/`longitude`/`radius_km`、`sort`。所有筛选都在服务端分页前完成，返回的 `total` 是过滤后的命中总数（忽略分页），因此上万条任务也不会被单页截断。
 
 ### 鉴权
 
@@ -87,7 +86,7 @@ const named = await publisher.updateMe({ nickname: "阿宁" });
 
 ### 幂等
 
-OpenAPI 在写操作上声明了请求头 `Idempotency-Key`，`GET /v1/tasks` 的参数表里也有这个头。传入 `idempotencyKey` 就会带上。创建、注资、接受、提交、确认、争议、退出、webhook、会话和消息会保存这把 key：同一用户、同一把 key、同一请求会重放已保存的响应；同一把 key 配了不同的请求则返回 **409** `idempotency_conflict`，客户端抛出 `IdempotencyConflictError`。`GET /v1/tasks` 会收下这个头，当前服务不用它做重放。
+OpenAPI 在写操作上声明了请求头 `Idempotency-Key`，`GET /v1/tasks` 的参数表里也有这个头。传入 `idempotencyKey` 就会带上。创建、接受、完成、确认、取消、webhook、会话和消息会保存这把 key：同一用户、同一把 key、同一请求会重放已保存的响应；同一把 key 配了不同的请求则返回 **409** `idempotency_conflict`，客户端抛出 `IdempotencyConflictError`。`GET /v1/tasks` 会收下这个头，当前服务不用它做重放。
 
 `getTask`、`getUserScores`、`me`、`updateMe`、`register`、`login`、`health` 的 OpenAPI（或探活）没有这个头。对它们传入 `idempotencyKey` 会抛出 `TypeError`。
 
@@ -101,13 +100,12 @@ OpenAPI 在写操作上声明了请求头 `Idempotency-Key`，`GET /v1/tasks` �
 | 404 | `not_found` | `NotFoundError` |
 | 409 | `conflict` | `ConflictError` |
 | 409 | `failed_precondition` | `FailedPreconditionError` |
-| 409 | `insufficient_credits` | `InsufficientCreditsError` |
 | 409 | `idempotency_conflict` | `IdempotencyConflictError` |
 | 503 | `unavailable` | `UnavailableError` |
 
 ### 通用 happy path
 
-与 `scripts/smoke.sh` 的流程相同：创建 → 同一把幂等 key 重放 → 注资 → 接受 → 提交 → 确认 → `settled`，然后读积分、登记 webhook、建会话。金额是模拟积分。`review_hours` 用协议默认的 72。可运行脚本 `sdk/ts/examples/exclusive.mjs`（`npm run example:exclusive`）停在建会话，与冒烟一致。下面多了一次 `postMessage`，用来演示发消息。
+与 `scripts/smoke.sh` 的流程相同：创建 → 同一把幂等 key 重放 → 接受 → 完成 → 确认 → `settled`，然后读积分、登记 webhook、建任务会话。可运行脚本 `sdk/ts/examples/exclusive.mjs`（`npm run example:exclusive`）停在建会话，与冒烟一致。下面多了一次 `postMessage`，用来演示发消息。
 
 ```ts
 import { TaskGameClient, apiKey } from "taskgame-client";
@@ -118,28 +116,20 @@ const publisher = new TaskGameClient({
 });
 const executor = publisher.withAuth(apiKey("dev-executor-key"));
 
-const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 const body = {
   title: "Translate release notes",
   description: "Translate the v0.1 notes from Chinese to English.",
-  payment: { mode: "one_shot" as const, amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" as const },
+  keywords: ["translation", "release"],
 };
 
 const idem = `example-excl-${Date.now()}`;
 const created = await publisher.createTask(body, { idempotencyKey: idem });
 const replay = await publisher.createTask(body, { idempotencyKey: idem });
-// replay.id === created.id，状态仍是 draft
+// replay.id === created.id，状态仍是 open
 
-await publisher.fundTask(created.id, { idempotencyKey: `fund-${idem}` }); // open
-await executor.acceptTask(created.id, {}); // active
-await executor.submitTask(created.id, { payload: { body: "translated" }, note: "done" }); // in_review
-await publisher.confirmTask(created.id, {}); // settled
+await executor.acceptTask(created.id); // active
+await executor.completeTask(created.id); // in_review
+await publisher.confirmTask(created.id); // settled
 
 const task = await publisher.getTask(created.id);
 const scores = await publisher.getUserScores("usr_executor");
@@ -148,11 +138,13 @@ const hook = await publisher.createWebhook({
   secret: "webhook-secret-16",
   events: ["task.settled"],
 });
-const chat = await publisher.createChat({ member_ids: ["usr_executor"] });
+const chat = await publisher.createChat({
+  member_ids: ["usr_executor"], task_id: created.id,
+});
 await publisher.postMessage(chat.id, { type: "text", text: "shipped" });
 ```
 
-确认不需要额外参数（冒烟脚本发送 `{}`）。`task.status` 在确认后是 `settled`。创建会话时服务会把调用者并进 `member_ids`，所以发布者可以接着发消息。
+接受、完成、确认和取消都不带请求体。`task.status` 在确认后是 `settled`。创建会话时带上 `task_id` 即绑定任务，服务会把调用者并进 `member_ids`，所以发布者可以接着发消息。
 
 ### 好友
 
@@ -232,7 +224,7 @@ The dev process origin is `http://127.0.0.1:8891`. Protocol routes live under `/
 - `http://127.0.0.1:8891` — process origin
 - `http://127.0.0.1:8891/v1` — OpenAPI server URL
 
-A trailing `/v1` is the protocol prefix. `health()` calls `{origin}/health`. Every other method calls `{origin}/v1/...`. Register, task, webhook, chat, and message creates return **201**. Other successes return **200**. Every route except `/health`, `GET /v1/tasks`, `POST /v1/register`, and `POST /v1/login` requires auth; `GET /v1/tasks?assignable=me` still requires auth.
+A trailing `/v1` is the protocol prefix. `health()` calls `{origin}/health`. Every other method calls `{origin}/v1/...`. Register, task, webhook, chat, and message creates return **201**. Other successes return **200**. Every route except `/health`, `GET /v1/tasks`, `POST /v1/register`, and `POST /v1/login` requires auth.
 
 ### Auth
 
@@ -283,7 +275,7 @@ const named = await publisher.updateMe({ nickname: "阿宁" });
 
 ### Idempotency
 
-OpenAPI declares `Idempotency-Key` on the mutating operations, and the parameter list for `GET /v1/tasks` includes it too. Pass `idempotencyKey` and the client sets that header. Create, fund, accept, submit, confirm, dispute, webhook, chat, and message store the key: the same user, key, and request replays the stored response; the same key with a different request returns **409** `idempotency_conflict`, and the client throws `IdempotencyConflictError`. `GET /v1/tasks` accepts the header. The current server does not use it for replay.
+OpenAPI declares `Idempotency-Key` on the mutating operations, and the parameter list for `GET /v1/tasks` includes it too. Pass `idempotencyKey` and the client sets that header. Create, accept, complete, confirm, cancel, webhook, chat, and message store the key: the same user, key, and request replays the stored response; the same key with a different request returns **409** `idempotency_conflict`, and the client throws `IdempotencyConflictError`. `GET /v1/tasks` accepts the header. The current server does not use it for replay.
 
 `getTask`, `getUserScores`, `me`, `updateMe`, `register`, `login`, and `health` do not define the header. Passing `idempotencyKey` to them throws `TypeError`.
 
@@ -297,13 +289,12 @@ Error bodies are JSON: `{"code":"...","message":"..."}`. Common codes have class
 | 404 | `not_found` | `NotFoundError` |
 | 409 | `conflict` | `ConflictError` |
 | 409 | `failed_precondition` | `FailedPreconditionError` |
-| 409 | `insufficient_credits` | `InsufficientCreditsError` |
 | 409 | `idempotency_conflict` | `IdempotencyConflictError` |
 | 503 | `unavailable` | `UnavailableError` |
 
 ### General happy path
 
-Same steps as `scripts/smoke.sh`: create → replay with the same idempotency key → fund → accept → submit → confirm → `settled`, then scores, webhook, and chat. Amounts are simulated credits. `review_hours` is the protocol default, 72. The runnable script `sdk/ts/examples/exclusive.mjs` (`npm run example:exclusive`) stops after creating the chat, matching smoke. The sample below adds one `postMessage` call so sending a message is visible.
+Same steps as `scripts/smoke.sh`: create → replay with the same idempotency key → accept → complete → confirm → `settled`, then scores, webhook, and task chat. The runnable script `sdk/ts/examples/exclusive.mjs` (`npm run example:exclusive`) stops after creating the chat, matching smoke. The sample below adds one `postMessage` call so sending a message is visible.
 
 ```ts
 import { TaskGameClient, apiKey } from "taskgame-client";
@@ -314,28 +305,20 @@ const publisher = new TaskGameClient({
 });
 const executor = publisher.withAuth(apiKey("dev-executor-key"));
 
-const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 const body = {
   title: "Translate release notes",
   description: "Translate the v0.1 notes from Chinese to English.",
-  payment: { mode: "one_shot" as const, amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" as const },
+  keywords: ["translation", "release"],
 };
 
 const idem = `example-excl-${Date.now()}`;
 const created = await publisher.createTask(body, { idempotencyKey: idem });
 const replay = await publisher.createTask(body, { idempotencyKey: idem });
-// replay.id === created.id, and the task is still draft
+// replay.id === created.id, and the task is still open
 
-await publisher.fundTask(created.id, { idempotencyKey: `fund-${idem}` }); // open
-await executor.acceptTask(created.id, {}); // active
-await executor.submitTask(created.id, { payload: { body: "translated" }, note: "done" }); // in_review
-await publisher.confirmTask(created.id, {}); // settled
+await executor.acceptTask(created.id); // active
+await executor.completeTask(created.id); // in_review
+await publisher.confirmTask(created.id); // settled
 
 const task = await publisher.getTask(created.id);
 const scores = await publisher.getUserScores("usr_executor");
@@ -344,11 +327,13 @@ const hook = await publisher.createWebhook({
   secret: "webhook-secret-16",
   events: ["task.settled"],
 });
-const chat = await publisher.createChat({ member_ids: ["usr_executor"] });
+const chat = await publisher.createChat({
+  member_ids: ["usr_executor"], task_id: created.id,
+});
 await publisher.postMessage(chat.id, { type: "text", text: "shipped" });
 ```
 
-Confirm needs no extra parameters (the smoke script sends `{}`). After confirm, `task.status` is `settled`. Creating a chat adds the caller to `member_ids`, so the publisher can post the message.
+Accept, complete, confirm, and cancel take no request body. After confirm, `task.status` is `settled`. Creating a chat with `task_id` binds it to the task and adds the caller to `member_ids`, so the publisher can post messages.
 
 ### Friends
 
@@ -420,29 +405,25 @@ const event = parseWebhookEnvelope(rawBody);
 These calls are additive on v0.1. New task fields are optional for older readers.
 
 ```ts
-await client.cancelTask(taskId, { reason: "no longer needed" });
-await client.reviseTask(taskId, { reason: "please fix the intro" });
-await client.resolveTask(taskId, { outcome: "refund_publisher" });
-await client.arbitrateTask(taskId, { outcome: "pay_executor", reason: "delivery matches the brief" });
-const chatId = (await client.getTask(taskId)).chat_id;
-if (chatId) {
-  await client.listMessages(chatId, { limit: 50 });
+await client.cancelTask(taskId);
+const task = await client.getTask(taskId);
+const chats = await client.listChats(task.id);
+if (chats.items.length > 0) {
+  await client.listMessages(chats.items[0].id, { limit: 50 });
 }
-await client.listTasks({ assignable: "me" });
 // q is a case-insensitive full-text search over title, description and keywords.
 // Combine it with any facet; all filters run in SQL before pagination.
 await client.listTasks({
   q: "website design",
   urgency: "within_3_days",
-  min_amount: 100,
+  employment: "part_time",
   latitude: 39.9042,
   longitude: 116.4074,
   radius_km: 50,
   sort: "distance_asc",
 });
-await client.listMyInvites({ status: "pending" });
 ```
 
-`GET /v1/tasks` also accepts `q` (literal full-text match over title, description and keywords), plus `keyword`, `urgency`, `recurrence`, `executor_requirement`, `min_amount`/`max_amount`, `latitude`/`longitude`/`radius_km` and `sort`. Every filter runs on the server before pagination; the returned `total` is the filtered match count ignoring pagination, so tens of thousands of tasks are never truncated by a single page.
+`GET /v1/tasks` also accepts `q` (literal full-text match over title, description and keywords), plus `keyword`, `urgency`, `recurrence`, `employment`, `executor_requirement`, `latitude`/`longitude`/`radius_km` and `sort`. Every filter runs on the server before pagination; the returned `total` is the filtered match count ignoring pagination, so tens of thousands of tasks are never truncated by a single page.
 
-`me().is_arbiter` is true for `usr_arbiter` in the dev config (`X-Api-Key: dev-arbiter-key` or `make token USER_ID=usr_arbiter`). A task-level refund closes as `cancelled`. A payout closes as `settled`. Message pages are oldest-first. New webhook events: `task.revision_requested`, `task.resolve_proposed`, `task.arbitrated`, `task.invited`, `task.invite_declined`, `escrow.unfreeze`. Timeouts reuse `task.cancelled` with `data.reason` of `open_timeout` or `start_timeout`.
+`me()` returns the caller's id, email, and nickname. A confirmed task closes as `settled`; a cancelled task closes as `cancelled`. Message pages are oldest-first. Task lifecycle webhook events are `task.accepted`, `task.completed`, `task.settled`, and `task.cancelled`.

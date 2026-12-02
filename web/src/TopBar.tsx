@@ -124,6 +124,22 @@ export function TopBar({
     };
   }, [openNav]);
 
+  // The publish dropdown's second-level entries preselect the keyword field.
+  const publishCategories = [
+    "家政",
+    "保洁",
+    "做饭",
+    "维修",
+    "陪诊",
+    "住家",
+    "白班",
+    "育儿嫂",
+    "居家陪护",
+    "管家",
+    "法律顾问",
+    "其它",
+  ];
+
   const primary = [
     { label: "首页", href: href.home, active: route.name === "home", public: true },
     {
@@ -131,20 +147,11 @@ export function TopBar({
       href: href.newTask,
       active: route.name === "new",
       public: false,
-      children: [
-        { label: "家政", href: href.newTask, active: route.name === "new" },
-        { label: "保洁", href: href.newTask, active: route.name === "new" },
-        { label: "做饭", href: href.newTask, active: route.name === "new" },
-        { label: "维修", href: href.newTask, active: route.name === "new" },
-        { label: "陪诊", href: href.newTask, active: route.name === "new" },
-        { label: "住家", href: href.newTask, active: route.name === "new" },
-        { label: "白班", href: href.newTask, active: route.name === "new" },
-        { label: "育儿嫂", href: href.newTask, active: route.name === "new" },
-        { label: "居家陪护", href: href.newTask, active: route.name === "new" },
-        { label: "管家", href: href.newTask, active: route.name === "new" },
-        { label: "法律顾问", href: href.newTask, active: route.name === "new" },
-        { label: "其它", href: href.newTask, active: route.name === "new" },
-      ],
+      children: publishCategories.map((label) => ({
+        label,
+        href: href.newTaskWithKeyword(label),
+        active: route.name === "new" && route.keyword === label,
+      })),
     },
     {
       label: "找工作",
@@ -304,7 +311,6 @@ export function TopBar({
                   <a role="menuitem" href={href.profile}>我的履历</a>
                   <a role="menuitem" href={href.settings}>用户信息</a>
                   <a role="menuitem" href={href.friends}>好友</a>
-                  <a role="menuitem" href={href.invites}>邀请</a>
                   <a role="menuitem" href={href.scores}>积分</a>
                   <button
                     type="button"

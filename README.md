@@ -1,18 +1,15 @@
 # Task Game Open Protocol v0.1
 
-Simulated-escrow HTTP API for the Task Game Open Protocol. The contract is [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1). The service is a [go-zero](https://github.com/zeromicro/go-zero) API: `taskgame.api` is the goctl source, handlers and routes are generated, and the task state machine lives in `internal/engine` behind a `store.Store` interface. The shipped default `etc/taskgame.yaml` is MySQL 8.0.19+ (InnoDB, utf8mb4) with **horizontal cell sharding**: three independent databases with identical full schemas, each owning about one third of users, tasks, messages and every other table. There is no primary database holding all rows. SQLite through `modernc.org/sqlite` (no cgo) remains available for local single-process debugging by setting `Store.Driver: sqlite` explicitly.
+HTTP API for the Task Game Open Protocol. The contract is [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1). The service is a [go-zero](https://github.com/zeromicro/go-zero) API: `taskgame.api` is the goctl source, handlers and routes are generated, and the task state machine lives in `internal/engine` behind a `store.Store` interface. The shipped default `etc/taskgame.yaml` is MySQL 8.0.19+ (InnoDB, utf8mb4) with **horizontal cell sharding**: three independent databases with identical full schemas, each owning about one third of users, tasks, messages and every other table. There is no primary database holding all rows. SQLite through `modernc.org/sqlite` (no cgo) remains available for local single-process debugging by setting `Store.Driver: sqlite` explicitly.
 
-Credits are simulated. There is no payment provider. Locked v0.1 rules:
+Task Game is a lightweight marketplace: publishing a task opens it for anyone to accept. An executor marks the work done, and the publisher confirms it. Locked v0.1 rules:
 
-- acceptance is executor submit, then publisher confirm
-- `review_hours` defaults to 72; tasks auto-settle when that review window passes
-- `POST /tasks/{id}/cancel` refunds held funds when nobody has submitted. Submitted work returns 409 (revise, confirm, or dispute)
-- `POST /tasks/{id}/revise` marks a submission superseded (default `acceptance.max_revisions` is 3) and returns that work to active
-- dispute still freezes. `POST /tasks/{id}/resolve` applies when both sides post the same outcome. `POST /tasks/{id}/arbitrate` is immediate and only for `Escrow.ArbiterUserIds` (dev user `usr_arbiter`, key `dev-arbiter-key`)
-- a full refund from resolve or arbitrate closes the task as `cancelled`. A payout closes it as `settled`. `escrow.unfreeze` is recorded before the release or refund
-- funding creates one task chat (`chat_id`); accept adds the executor. `GET /chats/{id}` and `GET /chats/{id}/messages` (oldest first) are member-only
-- `open_deadline` and `start_deadline` are on the task. An accepted task with no current submission cancels at `acceptance.deadline`
-- `assignee_policy` is enforced on accept. `specific` allows listed users or a pending invite; a declined invite blocks until re-invited. `GET /tasks?assignable=me` lists tasks the caller can accept. `GET /me/invites` is the inbox. Friendship does not change who can accept a task
+- a task is created as `open`; any other registered user may `POST /tasks/{id}/accept`, which moves it to `active`
+- the executor calls `POST /tasks/{id}/complete` to move an `active` task to `in_review`; no delivery payload is required
+- the publisher calls `POST /tasks/{id}/confirm` on an `in_review` task to move it to `settled`. Confirmation also records integrity and ability scores for both sides
+- the publisher may `POST /tasks/{id}/cancel` while the task is `open`, `active` or `in_review`. `settled` and `cancelled` are terminal
+- a task chat can be opened by the publisher with `POST /chats` and `task_id`; accepting adds the executor. `GET /chats/{id}` and `GET /chats/{id}/messages` (oldest first) are member-only
+- keyword search: `q` matches title, description and keywords; `keyword` matches one exact keyword. `employment` filters by employment type
 - mutual friends: `POST /friends/requests`. Already friends, or your own pending request, is 409. If the other user already asked you, that call accepts their request (200) instead of creating a second one. Groups are personal (50 per user, name 1–32 characters, a friend is in at most one). Unfriend clears both sides. Events `friend.requested`, `friend.accepted`, `friend.declined`, `friend.removed` go to the other party's webhooks
 - direct chats: `POST /chats` `{type: direct, user_id}` stores one 1:1 thread per pair. The other user must exist. Friendship is not required and is not created. Yourself is 400. An unknown user is 404. The first call inserts it and emits `chat.created`. A later call, including after unfriend, returns the same id (still 201). `Chat.type` is `task`, `direct`, or `group`. Unfriend does not remove members, so the thread stays readable and writable. Task chats stay on the task.
 - direct unread: `GET /friends` adds `unread_count` and `direct_chat_id` on each friend. The count is incoming messages in that pair's direct chat after the caller's cursor. Own messages, task chats, and group chats are not counted. `POST /chats/{chatId}/read` moves only the caller's cursor and does not emit a webhook. Listing messages does not move it.
@@ -26,7 +23,6 @@ Sample development keys (see `etc/taskgame.yaml`):
 | --- | --- |
 | `X-Api-Key: dev-publisher-key` | `usr_publisher` |
 | `X-Api-Key: dev-executor-key` | `usr_executor` |
-| `X-Api-Key: dev-arbiter-key` | `usr_arbiter` |
 
 Mint a dev JWT with `make token` (subject defaults to `usr_publisher`).
 
@@ -72,19 +68,19 @@ Mint a dev JWT with `make token` (subject defaults to `usr_publisher`).
 - **读**：市场列表、按 email 登录、webhook 投递扫描等没有单一主键的读遍历三个库并合并；好友卡片昵称、积分按 `user_id` 回表补齐。
 - **单元化的含义**：一个用户的账号、其发布的任务、其会话与消息、其好友视角都在自己的库里。**单个用户的数据不会拆到多个库**——因此一个超级用户创建大量任务时，这些任务会集中在它所在的库；均匀分布体现在**用户维度**，海量用户下三个库自然各约 1/3。
 - **扩展**：`Store.Cells` 是**有序列表**，下标就是单元编号。加/减单元属于数据迁移（按 `user_id` 重算归属并搬迁该单元的数据），不能只改配置完成；当前原型没有在线迁移工具。
-- **边界**：这是可运行的单元化原型。跨单元的余额/积分更新、好友关系双写是最终一致（`Ensure` 幂等、`UPDATE` 可重放），没有分布式事务；单条消息只有一份，落在会话所在单元。
+- **边界**：这是可运行的单元化原型。跨单元的积分更新、好友关系双写是最终一致（`Ensure` 幂等、`UPDATE` 可重放），没有分布式事务；单条消息只有一份，落在会话所在单元。
 
 ### 按域分片（P2，可选，默认关闭）
 
 设置 `Store.Mode: domain` 后，user / task / message 三个域各自按 `Scale.Domains.<Name>.DSNs` 路由；**未声明 DSNs 的域自动继承 `Store.Cells`**，所以第一步可以把三个域都指向原来的三库，API 行为与单元化模式一致。之后每次只给一个域声明新的 DSN 列表即可逐域切分（例如消息域先迁到 6 个专用库）。详见 `docs/per-domain-sharding-plan.md` 的阶段 2。
 
-切换某个域的物理 DSN 前，用 `shardctl` 回填目录并搬迁历史数据（message/user/task 三域工具和 SQLite 自动化演练已交付，runbook 见 `docs/physical-shard-drill.md`）。物理分置后跨域写入默认为最终一致，可开启 `Store.StrictTx` 让它直接失败；资金类操作有持久化 saga 补偿，迁移窗口有冻结写护栏，在线读路径有目录缓存/副本与 `/metrics`。真机 MySQL cutover/rollback 与跨进程 SSE 已在 MySQL 8.4 + Redis 7 + 双 API 进程上实测通过（会话从 shard 0 迁到 3 再回滚，目录、消息、游标与新消息落片均核对），详见 `docs/physical-shard-drill.md` 第 9 节；逐项状态见 `docs/remaining-work-backlog.md`。
+切换某个域的物理 DSN 前，用 `shardctl` 回填目录并搬迁历史数据（message/user/task 三域工具和 SQLite 自动化演练已交付，runbook 见 `docs/physical-shard-drill.md`）。物理分置后跨域写入默认为最终一致，可开启 `Store.StrictTx` 让它直接失败；跨域写入有持久化 saga 补偿，迁移窗口有冻结写护栏，在线读路径有目录缓存/副本与 `/metrics`。真机 MySQL cutover/rollback 与跨进程 SSE 已在 MySQL 8.4 + Redis 7 + 双 API 进程上实测通过（会话从 shard 0 迁到 3 再回滚，目录、消息、游标与新消息落片均核对），详见 `docs/physical-shard-drill.md` 第 9 节；逐项状态见 `docs/remaining-work-backlog.md`。
 
 ## 消息分片（旧模式，非默认）
 
 下面是 PR #38 的**消息级**分片原型，只在 `Store.Shards > 1` 时启用；默认配置已改为上面的三库单元化。原说明保留如下，便于对照。**注意：下文提到的 `docker-compose.3instances.yml` 与 `etc/mysql-init.d` 已随默认配置切换而删除；要重跑旧模式，按下面的 YAML 片段自行准备 1 个主库 + N 个片库。**
 
-`Store.Shards: 2` + `ShardDriver: mysql` 是“一个主库 + 两个片库”：`taskgame` 存账号、任务、账本、好友、会话元数据，`taskgame_shard_0` / `taskgame_shard_1` 各存约一半聊天消息（按会话 ID）。
+`Store.Shards: 2` + `ShardDriver: mysql` 是“一个主库 + 两个片库”：`taskgame` 存账号、任务、好友、会话元数据，`taskgame_shard_0` / `taskgame_shard_1` 各存约一半聊天消息（按会话 ID）。
 
 `Store.Shards > 1` 时，消息本体不再写入主库，而是按**会话聚合根**路由到 N 个独立数据库。`Store.Shards` 为 0 或 1 时仍走原来的单库路径，行为完全一致。**片库驱动与主库驱动互相独立**：主库可以是 SQLite 或 MySQL，片库可以是本机 SQLite 文件，也可以是一组网络 MySQL 数据库。
 
@@ -131,7 +127,7 @@ CGO_ENABLED=0 go run . -f /tmp/taskgame-3inst.yaml
 - **序号**：每个片库有自己的 `chat_seq` 自增列，只保证**会话内有序**；`chat_reads.last_read_rowid` 存的就是它。全局全序从来不需要，跨片序号重复不影响未读判定。
 - **读取**：`ListMessages` / `MessageRowID` / `LatestMessageRow` / `CountUnread` 先查目录定位片再查；`ListDirectUnreads` 在主库取会话与游标、再逐片查未读数（不再跨片 join）。
 - **未改动**：`store.Store` / `Repos` 接口、引擎、handler、OpenAPI、SDK、前端、SSE 与展示层全部不变，API 语义与响应字段保持一致。
-- **边界**：这是**原型**，只分片了消息本体。`chats`、`chat_reads`、幂等键、`webhooks`、任务账本仍在主库；默认路径下投影仍由写入方进程在事务提交后本地执行（崩溃靠启动时 `Recover` 补投），没有 2PC。SSE 信号总线现已在默认配置里开启（`Scale.PubSub: redis`，只广播信号、不迁数据）；共享租约投影与 SQL 目录仍为该旧模式的可选子项，默认关闭（见「P1+ 多数据库生产化能力」）。`emit()` 仍在事务内查主库订阅、`idempotency_keys` 仍按 `user_id` 建主键；给幂等键加上片维度仍属后续工作。
+- **边界**：这是**原型**，只分片了消息本体。`chats`、`chat_reads`、幂等键、`webhooks`、任务状态仍在主库；默认路径下投影仍由写入方进程在事务提交后本地执行（崩溃靠启动时 `Recover` 补投），没有 2PC。SSE 信号总线现已在默认配置里开启（`Scale.PubSub: redis`，只广播信号、不迁数据）；共享租约投影与 SQL 目录仍为该旧模式的可选子项，默认关闭（见「P1+ 多数据库生产化能力」）。`emit()` 仍在事务内查主库订阅、`idempotency_keys` 仍按 `user_id` 建主键；给幂等键加上片维度仍属后续工作。
 
 ### 调整分片数量（扩容 / 缩容 / 换实例）
 
@@ -164,11 +160,11 @@ CGO_ENABLED=0 go run . -f /tmp/taskgame-3inst.yaml
 | 阶段 | 新增位置 | 已实现 | 仍需注意 |
 |---|---|---|---|
 | P1 | `internal/notify/*`、`internal/projection/*` | `Fanout` + `RedisTransport` 跨进程 SSE 扇出；`Lease`（Redis SET NX / 进程内）+ `Bus`（Redis pub/sub / 进程内）+ `Worker`：`Recover` 每行先认领共享租约，提交后广播唤醒 hint，定时兜底 | NATS / Kafka 传输未做；Redis pub/sub 是 at-most-once，浏览器靠 45s 轮询补漏 |
-| P2 | `internal/plane/*`、`internal/store/domain/*`、`internal/compensation/*`、`internal/metrics/*` | `SQLDirectory`（含缓存与 ReplicaDSN）、`SQLUnique`、`SnowflakeIDGenerator`、三域 `DomainStore`、`AssignInTx`、`SQLFence`、资金 saga、`/metrics`；三域物理搬迁工具与 SQLite 演练已交付 | 真机 MySQL cutover/rollback/SSE 已实测；持续 CDC 双写未做，迁移窗口采用冻结写 |
+| P2 | `internal/plane/*`、`internal/store/domain/*`、`internal/compensation/*`、`internal/metrics/*` | `SQLDirectory`（含缓存与 ReplicaDSN）、`SQLUnique`、`SnowflakeIDGenerator`、三域 `DomainStore`、`AssignInTx`、`SQLFence`、跨域 saga、`/metrics`；三域物理搬迁工具与 SQLite 演练已交付 | 真机 MySQL cutover/rollback/SSE 已实测；持续 CDC 双写未做，迁移窗口采用冻结写 |
 | P3 | `internal/archive/*`、`internal/search/*`、`internal/webhook/*` | 归档批次执行与 checksum 校验、ES/OpenSearch 索引 + 可重放 CDC、cursor epoch、每会话最新页在线、webhook delivery body 与 avatar / 大 payload 外置、`emit()` 去放大 | 存量 avatar/payload 迁移需在维护窗口执行；复杂任务过滤仍回退 store |
 | 装配 | `internal/scale/runtime.go`、`config.ScaleConf`、`svc` | `scale.Runtime` 统一生命周期，`Close` 一并释放；后台 worker 驱动投影、CDC、补偿、调度与归档 | 告警规则属于部署侧配置，仓库只暴露 `/metrics` |
 
-三个容易踩坑的点已经写进代码：`chat_shards` 之类**目录表才是权威路由**；**加片不搬老数据**（`ScaleOutPlan.MigratedKeys` 恒为 0，减片才必须迁移）；**没有目录行的老 key 必须按首次部署的片数（`Topology.Pinned`）做回退哈希**，否则滚动升级时会算出别的片甚至 `index out of range`。另外要记住：**分片只把数据摊薄，不会减少总量**——在线库变小靠已实现的归档冷热分离、webhook body 外置、`emit()` 去放大，以及 avatar / >4KB submission payload 外置到 BlobStore。
+三个容易踩坑的点已经写进代码：`chat_shards` 之类**目录表才是权威路由**；**加片不搬老数据**（`ScaleOutPlan.MigratedKeys` 恒为 0，减片才必须迁移）；**没有目录行的老 key 必须按首次部署的片数（`Topology.Pinned`）做回退哈希**，否则滚动升级时会算出别的片甚至 `index out of range`。另外要记住：**分片只把数据摊薄，不会减少总量**——在线库变小靠已实现的归档冷热分离、webhook body 外置、`emit()` 去放大，以及 avatar 等大字段外置到 BlobStore。
 
 ### 用真实 Redis 跑多机 SSE（`Scale.PubSub: redis`）
 
@@ -225,7 +221,7 @@ Scale:
 
 两个边界要记住：`shard_topology.dsn` 只是首次登记时的快照，权威 DSN 顺序仍来自配置里的 `Topology`（换实例改配置并滚动升级，见「调整分片数量」）；`Keys()` 只服务于缩容规划，当前是按 `(domain, shard_key)` 主键的扫描，上热路径前需补 `(domain, shard)` 索引。
 
-`internal/scale.TODOs` 是代码里的边界清单，现已清空；此前唯一一条 avatar_ref / payload_ref 大字段迁移已完成。逐项完成状态见 `docs/remaining-work-backlog.md`。
+`internal/scale.TODOs` 是代码里的边界清单，现已清空；此前唯一的 avatar_ref 等大字段外置迁移已完成。逐项完成状态见 `docs/remaining-work-backlog.md`。
 
 大字段外置默认随 `Scale.Archive.Enabled` 开关生效（需同时配置 `Scale.Archive.Dir`，所有 API 进程指向同一 blob 目录）；关闭时保持 inline 兼容。存量数据迁移要在**所有 API 进程都升级到 ref-aware 版本后**的维护窗口执行：
 
@@ -259,7 +255,7 @@ CGO_ENABLED=0 go build ./...
 
 | 端口 | 库 | 存什么 |
 | --- | --- | --- |
-| `3307` | `taskgame` | cell 0：约 1/3 用户及其任务、会话、消息、账本、好友、webhook |
+| `3307` | `taskgame` | cell 0：约 1/3 用户及其任务、会话、消息、好友、webhook |
 | `3308` | `taskgame` | cell 1：另一份约 1/3，表结构完全相同 |
 | `3309` | `taskgame` | cell 2：最后约 1/3 |
 
@@ -282,11 +278,11 @@ make run GOARGS="-f taskgame.yaml"      # 直接透传完整参数
 
 每个实例的库由 `MYSQL_DATABASE` 在首次启动时创建；服务启动时只自建表，**不建库**。端口刻意用 3307/3308/3309，不会碰本机已有的 3306。要改成一机三库，把三个 DSN 的端口都改成 3306、库名分别改成 `taskgame_cell_0/1/2` 即可。
 
-进程监听 `http://0.0.0.0:8891`。探活是 `GET /health`（响应 `{"status":"ok"}`）。业务路径都在 `/v1` 下。三个 cell DSN 是 `root:123456@tcp(127.0.0.1:3307|3308|3309)/taskgame`，与 `docker-compose.yml` 的 root 密码一致。驱动是 `github.com/go-sql-driver/mysql`；`Open` 会补上 `clientFoundRows=true` 和 `utf8mb4`（DSN 里已经写了就保持原样）。多个进程共用同一份 DSN 列表即可。每个进程仍然跑自动结算和 webhook 投递；任务行和托管行在事务里加锁，托管的 `held`/`frozen` 按版本做比较并交换，webhook 先把行认领为 `delivering` 再 POST。接收方仍应按 `X-Event-Id` 去重：worker 在 POST 成功之后、写回 `delivered` 之前崩溃时，租约到期会再投一次。
+进程监听 `http://0.0.0.0:8891`。探活是 `GET /health`（响应 `{"status":"ok"}`）。业务路径都在 `/v1` 下。三个 cell DSN 是 `root:123456@tcp(127.0.0.1:3307|3308|3309)/taskgame`，与 `docker-compose.yml` 的 root 密码一致。驱动是 `github.com/go-sql-driver/mysql`；`Open` 会补上 `clientFoundRows=true` 和 `utf8mb4`（DSN 里已经写了就保持原样）。多个进程共用同一份 DSN 列表即可。每个进程仍然跑 webhook 投递；任务状态变更在事务里加锁，webhook 先把行认领为 `delivering` 再 POST。接收方仍应按 `X-Event-Id` 去重：worker 在 POST 成功之后、写回 `delivered` 之前崩溃时，租约到期会再投一次。
 
 想要零依赖的本地调试，可复制配置把 `Store.Driver` 改成 `sqlite`（单连接文件，不能两个进程共用一个文件）；这不是默认路径。
 
-需要 MySQL 的测试（并发自动结算、并发 webhook 投递、超过 50 条的超时扫描）在设置了 `TASKGAME_MYSQL_DSN` 时运行。账号要能 `CREATE DATABASE`。compose 里的 root 可以：
+需要 MySQL 的测试（并发状态流转、并发 webhook 投递、超过 50 行的扫描）在设置了 `TASKGAME_MYSQL_DSN` 时运行。账号要能 `CREATE DATABASE`。compose 里的 root 可以：
 
 ```bash
 export TASKGAME_MYSQL_DSN='root:123456@tcp(127.0.0.1:3306)/taskgame?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=false'
@@ -325,7 +321,7 @@ sed 's/^Port: 8891/Port: 8892/' etc/taskgame.yaml > /tmp/taskgame-8892.yaml
 CGO_ENABLED=0 go run . -f /tmp/taskgame-8892.yaml                     # 实例 B: 8892
 ```
 
-实测过：A 注册并签发 JWT，B 用同一个 token 能直接读；A 发消息 B 能读、B 发消息 A 能读；同一个会话按 `chat_id` 稳定路由到同一个 Cell。两个进程都会跑自动结算与 webhook 投递，靠事务锁和 `delivering` 认领避免重复处理。
+实测过：A 注册并签发 JWT，B 用同一个 token 能直接读；A 发消息 B 能读、B 发消息 A 能读；同一个会话按 `chat_id` 稳定路由到同一个 Cell。两个进程都会跑 webhook 投递，靠事务锁和 `delivering` 认领避免重复处理。
 
 **已知边界**：默认 `Scale.PubSub: redis` 时，A 实例提交的消息会通过 Redis 广播给挂在 B 实例上的 SSE 连接，实时刷新。Redis pub/sub 是 at-most-once，宕机期间的信号会丢，前端 45s 兜底轮询会补上；只有把 `PubSub` 改成 `local`/`shared` 时才会退回“收不到另一进程信号”。
 
@@ -344,7 +340,6 @@ cd web && VITE_TASKGAME_BASE_URL=http://127.0.0.1:8892 npm run dev -- --port 513
 | --- | --- |
 | `X-Api-Key: dev-publisher-key` | `usr_publisher` |
 | `X-Api-Key: dev-executor-key` | `usr_executor` |
-| `X-Api-Key: dev-arbiter-key` | `usr_arbiter` |
 
 额外用户用 HS256 JWT，密钥是同一个文件里的 `Auth.JwtSecret`（至少 16 个字符）。`sub` 就是用户 id：
 
@@ -358,7 +353,7 @@ CGO_ENABLED=0 go run ./cmd/token -f etc/taskgame.yaml -user usr_executor
 
 请求头写成 `Authorization: Bearer <token>`。冒烟脚本会自己为每轮新的执行者签发 JWT，所以正在跑的进程必须使用同一份 `Auth.JwtSecret`。
 
-邮箱注册是同一套 JWT（仍是 v0.1 的附加接口）。`POST /v1/register` 和 `POST /v1/login` 不需要鉴权，密码以 bcrypt 保存，不会回明文。`GET /v1/me` 需要 Bearer 或 `X-Api-Key`，返回 `id`、`email`、`nickname`、`is_arbiter`。`nickname` 是显示名，不是登录名，也不要求唯一；可以不填，已有用户为空字符串。`PATCH /v1/me` 的 body 是 `{ "nickname": "…" }`，去掉首尾空白后 1–32 个字符，空值和纯空白是 400。它不改邮箱、密码，也不刷新 token。注册 body 可以带可选的 `nickname`。`usr_publisher` / `usr_executor` 的开发密钥保持可用。令牌有效期是 `Auth.TokenTTL`（缺省 24h）。
+邮箱注册是同一套 JWT（仍是 v0.1 的附加接口）。`POST /v1/register` 和 `POST /v1/login` 不需要鉴权，密码以 bcrypt 保存，不会回明文。`GET /v1/me` 需要 Bearer 或 `X-Api-Key`，返回 `id`、`email`、`nickname`。`nickname` 是显示名，不是登录名，也不要求唯一；可以不填，已有用户为空字符串。`PATCH /v1/me` 的 body 是 `{ "nickname": "…" }`，去掉首尾空白后 1–32 个字符，空值和纯空白是 400。它不改邮箱、密码，也不刷新 token。注册 body 可以带可选的 `nickname`。`usr_publisher` / `usr_executor` 的开发密钥保持可用。令牌有效期是 `Auth.TokenTTL`（缺省 24h）。
 
 **注册用户的 ID 形态取决于是否启用了持久化控制面（`Scale.Directory.Enabled`）：**
 
@@ -392,12 +387,12 @@ make smoke
 
 通用流程：
 
-创建 → 注资 → 接受 → 提交 → 确认 → `settled`。同时检查幂等重放、积分、webhook 和 chat。
+创建(open) → 接受(active) → 完成(in_review) → 确认(settled)，另有取消路径。同时检查幂等重放、积分、webhook、chat 与好友 / 资料流程。
 
-自动结算在 `review_deadline` 通过后结算。冒烟不等待 72 小时。同一条规则由单元测试拨钟覆盖（`review_hours` 设为 1，只为越过截止时间，不改变规则）：
+状态边界由单元测试覆盖（未完成就确认、非执行者点完成、已取消的任务不能再接单等），无需等待时钟：
 
 ```bash
-CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettle'
+CGO_ENABLED=0 go test ./internal/engine
 ```
 
 配置项在 `etc/taskgame.yaml`：
@@ -409,9 +404,7 @@ CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettle'
 - `Store.Cells`：**默认 3 个** cell DSN（有序，下标即单元编号）。三个 DSN 可以是不同实例（默认 3307/3308/3309），也可以是同一实例的不同库名。设置后忽略 `Store.DSN` 与 `Store.Shards`
 - `Store.DSN`：单库模式的主库 DSN（不设 `Cells` 时生效）
 - `Store.Shards`：旧的消息分片原型，`> 1` 时启用；`Store.ShardDriver`、`Store.ShardDSNs`、`Store.ShardDSN`（含 `%d` 模板）见「消息分片（旧模式）」
-- `Escrow.InitialBalance`：用户第一次出现时记入的模拟积分（开发配置是 1000000）
 - `Webhook.Mode`：`log` 只记录签名，不发 HTTP；`post` 才真正 POST
-- `AutoSettle`：到 `review_deadline` 后自动结算
 - `Scale.PubSub`：**默认 `redis`**，跨进程 SSE 信号总线；`Scale.InstanceID` 留空则每进程自动生成唯一 id（手写则必须互不相同），`Scale.Redis.Addr` / `Channel` 全部署一致。Redis 由 compose 启动，未启动则 API 启动失败。其它 Scale 子项默认关闭
 
 错误响应是 JSON：`{"code":"...","message":"..."}`。
@@ -425,13 +418,13 @@ The shipped `etc/taskgame.yaml` opens **three independent MySQL instances** (`12
 - **Reads**: market listing, login by email and webhook delivery scans fan out over all cells and merge; friend-card nickname and scores are re-read from the owner cell.
 - **What unit-based means**: a user's account, the tasks they publish, their chats/messages and their friend view live in their own cell. **One user's data is never split across cells**, so a single power user's many tasks concentrate in that user's cell; even distribution is over **users**, and with many users the three cells naturally hold about 1/3 each.
 - **Resizing**: `Store.Cells` is an ordered list (index = cell id). Adding or removing a cell is a data migration (recompute `user_id` ownership and move that cell's rows); the prototype has no online migration tool.
-- **Boundary**: this is a runnable unit-based prototype. Cross-cell balance/score updates and the two-sided friend view are eventually consistent (idempotent `Ensure`, replayable `UPDATE`), not distributed transactions.
+- **Boundary**: this is a runnable unit-based prototype. Cross-cell score updates and the two-sided friend view are eventually consistent (idempotent `Ensure`, replayable `UPDATE`), not distributed transactions.
 
 ## Message sharding (legacy, not the default)
 
 The PR #38 message-level prototype is kept for comparison and only activates when `Store.Shards > 1`. Its original description follows. **The `docker-compose.3instances.yml` and `etc/mysql-init.d` files it mentions were removed with the switch to cells; to rerun the legacy mode, create one primary plus N shard schemas yourself from the YAML below.**
 
-With `Store.Shards: 2` and `ShardDriver: mysql`, one MySQL server holds `taskgame` (accounts, tasks, ledger, friends, chat metadata) plus `taskgame_shard_0` / `taskgame_shard_1` for about half of the chat messages each, routed by chat id.
+With `Store.Shards: 2` and `ShardDriver: mysql`, one MySQL server holds `taskgame` (accounts, tasks, friends, chat metadata) plus `taskgame_shard_0` / `taskgame_shard_1` for about half of the chat messages each, routed by chat id.
 
 With `Store.Shards > 1`, message bodies leave the primary database and are routed by the **chat aggregate root** to N independent databases. `0` or `1` keeps the original single-database behaviour. The shard driver is independent of the primary driver.
 
@@ -450,7 +443,7 @@ MySQL-backed shard tests (`internal/store/shard/mysql_test.go`, `internal/integr
 | Remove a shard N → N-1 | Yes, **no tooling yet** | See below |
 | Disable sharding (`Shards<=1`) | Yes, **no tooling yet** | Shard rows are not copied back into the primary `messages` table |
 
-To scale 2 → 3: create the new database first (the service only creates the `messages` table, never the schema), append its DSN at the **end** of `ShardDSNs` — the list index *is* the shard number, so never reorder existing entries — and switch **all** API processes to the new config at once. A rolling upgrade is unsafe: an old process has only two shard pools and fails with `index 2 out of range` when it serves a chat whose directory row says shard 2. `Recover` replays unprojected outbox rows using the `shard` value stored in each row, unaffected by the new N. `TestShardScaleOutPreservesExistingChats` verifies that eight chats created with two shards are still readable after switching to three, their directory rows are unchanged, new chats start landing on shard 2, and shard 2 contains no pre-scale-out messages. Note that **existing chats never move**: scaling out only spreads new chats, so it does not rebalance existing load.
+To scale 2 → 3: create the new database first (the service only creates the `messages` table, never the schema), append its DSN at the **end** of `ShardDSNs` — the list index *is* the shard number, so never reorder existing entries — and switch **all** API processes to the new config at once. A rolling upgrade is unsafe: an old process has only two shard pools and fails with `index 2 out of range` when it serves a chat whose directory row says shard 2. `Recover` replays unprojected outbox rows using the `shard` value stored in each row, unaffected by the new N. `TestShardScaleOutPreservesExistingChats` verifies that eight chats created with two shards are still readable after switching to three, their directory rows are unchanged, new chats start landing on shard 2, and shard 2 contains no pre-scale-out messages. Note that **existing chats never move**: scaling out only spreads new chats, so it does not redistribute existing load.
 
 Shrinking is harder: directory rows still point at the removed shard, `message_outbox.shard` holds the old index, and `chat_seq` is **per-shard auto-increment** — moving rows renumbers them while `chat_reads.last_read_rowid` stores exactly that sequence, corrupting read cursors. A real shrink needs a migration that moves `messages`, rewrites `chat_shards` and outbox rows, and repairs cursors while writes are paused. The prototype has no such tool; the test confirms that shrinking back without migration fails. **Changing only a host/port at a fixed N** is the safest resize: move that shard's `messages`, edit the one DSN at its index, and leave the directory, sequences and cursors untouched.
 
@@ -474,7 +467,7 @@ sed 's/^Port: 8891/Port: 8892/' etc/taskgame.yaml > /tmp/taskgame-8892.yaml
 CGO_ENABLED=0 go run . -f /tmp/taskgame-8892.yaml                     # instance B: 8892
 ```
 
-Verified: a JWT issued by A works on B; messages posted on A are readable on B and vice versa; a chat routes to the same cell from both processes. Auto-settle and webhook delivery run on both processes safely (transaction locks and `delivering` claims). With the default `Scale.PubSub: redis`, a message committed on A is broadcast over Redis to the SSE stream attached to B, so the peer's panel refreshes immediately. Redis pub/sub is at-most-once — signals lost while a process is down are repaired by the browser's 45s fallback poll. Cross-process push only degrades if `PubSub` is set to `local`/`shared`, or if two processes reuse the same `InstanceID`.
+Verified: a JWT issued by A works on B; messages posted on A are readable on B and vice versa; a chat routes to the same cell from both processes. Task lifecycle transitions and webhook delivery run on both processes safely (transaction locks and `delivering` claims). With the default `Scale.PubSub: redis`, a message committed on A is broadcast over Redis to the SSE stream attached to B, so the peer's panel refreshes immediately. Redis pub/sub is at-most-once — signals lost while a process is down are repaired by the browser's 45s fallback poll. Cross-process push only degrades if `PubSub` is set to `local`/`shared`, or if two processes reuse the same `InstanceID`.
 
 **Two frontends, one backend each**: the frontend is stateless static assets, so the number of Vite processes does not change the architecture; what matters is the browser **origin** (scheme + host + port). `settings.ts` stores `baseUrl` in `localStorage`, and existing localStorage **overrides** `VITE_TASKGAME_BASE_URL` in `loadSettings()`. `readSync.ts` / `avatarUtils.ts` broadcast over `BroadcastChannel`, also scoped to one origin. Two tabs on a **single origin** therefore cannot model two users: they share localStorage (the last edited base URL wins) and their read/avatar events cross-contaminate. Use two distinct origins:
 
@@ -501,7 +494,7 @@ There is one config: `etc/taskgame.yaml`, loaded by default by `go run .` and `m
 
 | Port | Database | Holds |
 | --- | --- | --- |
-| `3307` | `taskgame` | cell 0: about 1/3 of users plus their tasks, chats, messages, ledger, friends, webhooks |
+| `3307` | `taskgame` | cell 0: about 1/3 of users plus their tasks, chats, messages, friends, webhooks |
 | `3308` | `taskgame` | cell 1: another ~1/3, identical schema |
 | `3309` | `taskgame` | cell 2: the last ~1/3 |
 
@@ -524,11 +517,11 @@ Do **not** write `make run -f taskgame.yaml`: make consumes `-f` as its own "use
 
 `MYSQL_DATABASE` creates each cell's database on first boot; the service creates tables but **not databases**. The ports are deliberately 3307/3308/3309 so an existing local MySQL on 3306 is untouched. To run all three cells on one server, point all three DSNs at 3306 and use `taskgame_cell_0/1/2` as schema names.
 
-The process listens on `http://0.0.0.0:8891`. Liveness is `GET /health` (`{"status":"ok"}`). Protocol routes are under `/v1`. The three cell DSNs are `root:123456@tcp(127.0.0.1:3307|3308|3309)/taskgame`, matching `docker-compose.yml`. The driver is `github.com/go-sql-driver/mysql`. `Open` sets `clientFoundRows=true` and `utf8mb4` when the DSN does not already say so. Several processes can share the same DSN list. Each process still runs auto-settle and webhook delivery. Task and escrow rows are locked inside the transaction, escrow `held`/`frozen` updates compare-and-swap on a version, and a webhook row is claimed as `delivering` before the POST. Receivers should still dedupe on `X-Event-Id`: if a worker crashes after the POST and before it marks the row delivered, the lease expires and another worker sends the event again.
+The process listens on `http://0.0.0.0:8891`. Liveness is `GET /health` (`{"status":"ok"}`). Protocol routes are under `/v1`. The three cell DSNs are `root:123456@tcp(127.0.0.1:3307|3308|3309)/taskgame`, matching `docker-compose.yml`. The driver is `github.com/go-sql-driver/mysql`. `Open` sets `clientFoundRows=true` and `utf8mb4` when the DSN does not already say so. Several processes can share the same DSN list. Every process still runs webhook delivery. Task state changes are locked inside the transaction, and a webhook row is claimed as `delivering` before the POST. Receivers should still dedupe on `X-Event-Id`: if a worker crashes after the POST and before it marks the row delivered, the lease expires and another worker sends the event again.
 
 For zero-dependency local debugging, copy the config and set `Store.Driver: sqlite` (a single-connection file; never point two processes at one file). That is not the default path.
 
-Tests that need MySQL (concurrent auto-settle, concurrent per-seat timeout refund, concurrent webhook delivery, and the timeout sweep past 50 rows) run when `TASKGAME_MYSQL_DSN` is set. The account must be allowed to `CREATE DATABASE`. The compose root user can:
+Tests that need MySQL (concurrent lifecycle transitions, concurrent webhook delivery, and the scan past 50 rows) run when `TASKGAME_MYSQL_DSN` is set. The account must be allowed to `CREATE DATABASE`. The compose root user can:
 
 ```bash
 export TASKGAME_MYSQL_DSN='root:123456@tcp(127.0.0.1:3306)/taskgame?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=false'
@@ -546,7 +539,6 @@ Development keys live in `etc/taskgame.yaml` under `Auth.ApiKeys`:
 | --- | --- |
 | `X-Api-Key: dev-publisher-key` | `usr_publisher` |
 | `X-Api-Key: dev-executor-key` | `usr_executor` |
-| `X-Api-Key: dev-arbiter-key` | `usr_arbiter` |
 
 Mint an HS256 JWT for any other user with the same file's `Auth.JwtSecret` (at least 16 characters). `sub` is the user id:
 
@@ -560,7 +552,7 @@ CGO_ENABLED=0 go run ./cmd/token -f etc/taskgame.yaml -user usr_executor
 
 Send `Authorization: Bearer <token>`. The smoke script mints a fresh JWT per extra executor, so the running process must be using that same `Auth.JwtSecret`.
 
-Email registration is the same JWT, added without a version bump. `POST /v1/register` and `POST /v1/login` are public. Passwords are stored as bcrypt and are not returned. `GET /v1/me` requires Bearer or `X-Api-Key` and returns `id`, `email`, `nickname`, and `is_arbiter`. `nickname` is a display name, not a unique login handle. Omit it and the field stays an empty string. `PATCH /v1/me` body is `{ "nickname": "…" }`, 1–32 characters after trim. Empty or whitespace-only is 400. It does not change email, password, or the access token. Register may include an optional `nickname`. The `usr_publisher` / `usr_executor` development keys keep working. Token lifetime is `Auth.TokenTTL` (default 24h).
+Email registration is the same JWT, added without a version bump. `POST /v1/register` and `POST /v1/login` are public. Passwords are stored as bcrypt and are not returned. `GET /v1/me` requires Bearer or `X-Api-Key` and returns `id`, `email`, and `nickname`. `nickname` is a display name, not a unique login handle. Omit it and the field stays an empty string. `PATCH /v1/me` body is `{ "nickname": "…" }`, 1–32 characters after trim. Empty or whitespace-only is 400. It does not change email, password, or the access token. Register may include an optional `nickname`. The `usr_publisher` / `usr_executor` development keys keep working. Token lifetime is `Auth.TokenTTL` (default 24h).
 
 **The shape of a registered user id depends on whether the persistent control plane (`Scale.Directory.Enabled`) is on:**
 
@@ -594,12 +586,12 @@ make smoke
 
 The flow:
 
-create → fund → accept → submit → confirm → `settled`, plus the idempotency replay, scores, webhook, and chat calls.
+create (open) → accept (active) → complete (in_review) → confirm (settled), plus cancel paths, the idempotency replay, scores, webhook, and chat calls.
 
-Auto-settlement runs after `review_deadline` passes. The smoke script does not sleep 72h. Cancel, revise, mutual resolve, arbitrate, chat history, `assignable=me`, and specific-policy accept are in the same smoke run. Open and start timeouts are covered by moving the clock (`TestTimeouts`). The auto-settle rule:
+State-boundary cases (confirm before review, complete by a non-executor, accept a cancelled task) are covered by unit tests; no clock wait is needed:
 
 ```bash
-CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettle'
+CGO_ENABLED=0 go test ./internal/engine
 ```
 
 `etc/taskgame.yaml` holds:
@@ -611,11 +603,8 @@ CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettle'
 - `Store.Cells`: **three** cell DSNs by default, ordered (index = cell id). DSNs may point at different instances (3307/3308/3309) or at different schemas on one server. When set, `Store.DSN` and `Store.Shards` are ignored
 - `Store.DSN`: single-database DSN (used only when `Cells` is empty)
 - `Store.Shards`: legacy message-level prototype; `> 1` enables it. See "Message sharding (legacy)" for `Store.ShardDriver`, `Store.ShardDSNs` and `Store.ShardDSN`
-- `Escrow.InitialBalance`: simulated credits granted the first time a user is seen (1000000 in the dev file)
 - `Webhook.Mode`: `log` records the signature and does not POST; `post` delivers HTTP
-- `AutoSettle`: settles when `review_deadline` passes. `OpenTimeout` defaults to 72h
 - `Scale.PubSub`: **`redis` by default**, the cross-process SSE signal bus. Leave `Scale.InstanceID` empty to auto-generate a unique id per process; if set explicitly it must be unique per API process. `Scale.Redis.Addr` / `Channel` must be identical across the deployment. Redis is started by compose and is required at startup; other Scale sub-systems stay off
-- `Escrow.ArbiterUserIds`: users who may `POST /v1/tasks/{taskId}/arbitrate`. Dev config lists `usr_arbiter` (`make token USER_ID=usr_arbiter` or `X-Api-Key: dev-arbiter-key`)
 
 Error bodies are JSON: `{"code":"...","message":"..."}`.
 
@@ -636,10 +625,9 @@ goctl api go -api taskgame.api -dir . -style goZero
 
 这些文件是手写的，重新生成后不要覆盖：
 
-- `taskgame.go`：统一错误处理、启动后台的自动结算和 webhook 投递（文件已存在时 goctl 会跳过它）
+- `taskgame.go`：统一错误处理、启动后台的 webhook 投递（文件已存在时 goctl 会跳过它）
 - `internal/config`、`internal/svc`、`internal/middleware`
 - `internal/logic` 里已经接到 `internal/engine` 的方法体
-- `internal/handler/task/submitTaskHandler.go`：提交体用 `encoding/json` 解码，因为 go-zero 的 mapper 填不了 `map[string]interface{}` 的 `payload`
 - 创建任务、webhook、会话、消息，以及 `POST /v1/register` 的 handler 返回 **201**（`httpx.WriteJsonCtx`），其余成功响应是 200
 
 The runtime dependency is go-zero v1.10.3 from `go.mod`. `taskgame.api` is the goctl input and matches the OpenAPI document. Generate with the same goctl 1.8.4 used to lay out this tree:
@@ -657,10 +645,9 @@ goctl api go -api taskgame.api -dir . -style goZero
 
 Do not overwrite these after a regen:
 
-- `taskgame.go`: shared error handler, plus the auto-settle and webhook workers (goctl skips this file when it already exists)
+- `taskgame.go`: shared error handler, plus the webhook worker (goctl skips this file when it already exists)
 - `internal/config`, `internal/svc`, `internal/middleware`
 - `internal/logic` method bodies that call `internal/engine`
-- `internal/handler/task/submitTaskHandler.go`: the body is decoded with `encoding/json` because go-zero's mapper cannot fill a `map[string]interface{}` payload
 - create task, webhook, chat, and message handlers, plus `POST /v1/register`, return **201** via `httpx.WriteJsonCtx`; other successes return 200
 
 ## TypeScript 客户端
@@ -686,7 +673,7 @@ npm run example:exclusive
 cd web && npm install && npm run dev
 ```
 
-打开 `http://localhost:5137` 即可看到公开首页（未登录也能浏览任务，并可点关键字分类筛选）；注册/登录后可进入完整界面。创建任务时可设置 `keywords` 数组，用于首页按关键字分类；还可设置 `attributes`（位置、坐标 latitude/longitude、时限紧急度、重复周期、完成者条件标签），首页据此展示与筛选。`GET /v1/tasks` 支持服务端筛选：`q`（标题/描述/关键字全文检索）、`keyword`、`urgency`、`recurrence`、`executor_requirement`、`min_amount`/`max_amount`、`latitude`/`longitude`+`radius_km`（Haversine 距离，作用于全部任务）以及 `sort`（recent/amount_asc/amount_desc/deadline_asc/distance_asc），并返回 `total` 命中数——筛选在 SQL 里完成，不受 100 条分页上限影响。首页顶部有全文搜索框，所有筛选条件写入 URL（`#/home?q=...&keyword=...`），刷新和分享链接都能还原。报酬额始终取 `payment.amount`。用法、localStorage 键和任务流程的点法见 [`web/README.md`](web/README.md)。进程为本地 Vite 源（`localhost` / `127.0.0.1` / `[::1]` 的 5137、4173 与 5173–5185）加了 CORS 预检，业务路由不变。
+打开 `http://localhost:5137` 即可看到公开首页（未登录也能浏览任务，并可点关键字分类筛选）；注册/登录后可进入完整界面。创建任务时可设置 `keywords` 数组，用于首页按关键字分类；还可设置 `attributes`（位置、坐标 latitude/longitude、时限紧急度、重复周期、完成者条件标签），首页据此展示与筛选。`GET /v1/tasks` 支持服务端筛选：`q`（标题/描述/关键字全文检索）、`keyword`、`urgency`、`recurrence`、`employment`、`executor_requirement`、`latitude`/`longitude`+`radius_km`（Haversine 距离）以及 `sort`（recent/deadline_asc/distance_asc），并返回命中总数——筛选在 SQL 里完成，不受 100 条分页上限影响。首页顶部有全文搜索框，所有筛选条件写入 URL（`#/home?q=...&keyword=...`），刷新和分享链接都能还原。任务发布后即为 `open`，可直接浏览和接单；用法、localStorage 键和页面操作见 [`web/README.md`](web/README.md)。进程为本地 Vite 源（`localhost` / `127.0.0.1` / `[::1]` 的 5137、4173 与 5173–5185）加了 CORS 预检，业务路由不变。
 
 ## TypeScript client
 
@@ -725,11 +712,11 @@ internal/handler             HTTP 适配（goctl） / HTTP adapters
 internal/logic               鉴权用户 → engine / caller id → engine
 internal/svc                 依赖注入 / wiring
 internal/middleware          Bearer JWT 与 X-Api-Key
-internal/engine              状态机、托管账本、幂等 / FSM, escrow, idempotency
+internal/engine              状态机、幂等 / FSM, idempotency
 internal/store               Store 接口；sqlite 与 mysql / sqlite and mysql
 internal/webhook             签名与投递 / sign and deliver
 internal/model               持久化记录 / persistence records
-scripts/smoke.sh             三种任务的端到端冒烟 / smoke for all three kinds
+scripts/smoke.sh             任务全流程与通用能力冒烟 / end-to-end task-flow smoke
 sdk/ts                       TypeScript 客户端 taskgame-client / TS client
 docs/client-ts.md            客户端接入说明（中英） / client guide (zh + en)
 web/                         浏览器演示（Vite + React） / player demo UI
@@ -751,11 +738,10 @@ The OpenAPI server URL is `https://api.example.com/v1`, so the paths below inclu
 | GET | `/v1/tasks` | `listTasks` | `handler/task.ListTasksHandler` | `logic/task.ListTasks` |
 | POST | `/v1/tasks` | `createTask` | `handler/task.CreateTaskHandler` | `logic/task.CreateTask` |
 | GET | `/v1/tasks/:taskId` | `getTask` | `handler/task.GetTaskHandler` | `logic/task.GetTask` |
-| POST | `/v1/tasks/:taskId/fund` | `fundTask` | `handler/task.FundTaskHandler` | `logic/task.FundTask` |
 | POST | `/v1/tasks/:taskId/accept` | `acceptTask` | `handler/task.AcceptTaskHandler` | `logic/task.AcceptTask` |
-| POST | `/v1/tasks/:taskId/submit` | `submitTask` | `handler/task.SubmitTaskHandler` | `logic/task.SubmitTask` |
+| POST | `/v1/tasks/:taskId/complete` | `completeTask` | `handler/task.CompleteTaskHandler` | `logic/task.CompleteTask` |
 | POST | `/v1/tasks/:taskId/confirm` | `confirmTask` | `handler/task.ConfirmTaskHandler` | `logic/task.ConfirmTask` |
-| POST | `/v1/tasks/:taskId/dispute` | `disputeTask` | `handler/task.DisputeTaskHandler` | `logic/task.DisputeTask` |
+| POST | `/v1/tasks/:taskId/cancel` | `cancelTask` | `handler/task.CancelTaskHandler` | `logic/task.CancelTask` |
 | POST | `/v1/webhooks` | `createWebhook` | `handler/webhook.CreateWebhookHandler` | `logic/webhook.CreateWebhook` |
 | POST | `/v1/chats` | `createChat` | `handler/chat.CreateChatHandler` | `logic/chat.CreateChat` |
 | POST | `/v1/chats/:chatId/messages` | `postMessage` | `handler/chat.PostMessageHandler` | `logic/chat.PostMessage` |
@@ -763,9 +749,9 @@ The OpenAPI server URL is `https://api.example.com/v1`, so the paths below inclu
 | GET | `/v1/me` | `me` | `handler/user.GetMeHandler` | `logic/user.GetMe` |
 | PATCH | `/v1/me` | `updateMe` | `handler/user.UpdateMeHandler` | `logic/user.UpdateMe` |
 
-创建类接口（task、webhook、chat、message、新建好友分组）返回 201。新建好友申请在状态为 `pending` 时返回 201；如果直接接受了对方已有的申请，返回 200。其余成功返回 200。除 `/health`、`GET /v1/tasks`、`POST /v1/register`、`POST /v1/login` 外都要 Bearer JWT 或 `X-Api-Key`；`GET /v1/tasks?assignable=me` 仍需鉴权。
+创建类接口（task、webhook、chat、message、新建好友分组）返回 201。新建好友申请在状态为 `pending` 时返回 201；如果直接接受了对方已有的申请，返回 200。其余成功返回 200。除 `/health`、`GET /v1/tasks`、`POST /v1/register`、`POST /v1/login` 外都要 Bearer JWT 或 `X-Api-Key`。
 
-Creates (task, webhook, chat, message, friend group) return 201. A new friend request returns 201 while `pending`. Accepting the other side's existing request on that same route returns 200. Other successes return 200. Every route except `/health`, `GET /v1/tasks`, `POST /v1/register`, and `POST /v1/login` requires a bearer JWT or `X-Api-Key`; `GET /v1/tasks?assignable=me` still requires auth.
+Creates (task, webhook, chat, message, friend group) return 201. A new friend request returns 201 while `pending`. Accepting the other side's existing request on that same route returns 200. Other successes return 200. Every route except `/health`, `GET /v1/tasks`, `POST /v1/register`, and `POST /v1/login` requires a bearer JWT or `X-Api-Key`.
 
 ### 好友 / Friends
 
@@ -773,9 +759,9 @@ Creates (task, webhook, chat, message, friend group) return 201. A new friend re
 
 重复申请：已经是好友，或自己已经发出待处理申请，返回 409，不插入第二行。如果对方已经有一条指向自己的待处理申请，`POST /friends/requests` 会接受那一条并返回 200 `status=accepted`，而不是再开一条。拒绝、撤回、解除好友之后可以重新申请。删除分组不会解除好友。解除好友会清掉双方对这一对的分组成员。
 
-好友卡片有 `user_id`、`nickname`、`integrity`、`ability`、`since`、`unread_count`、`direct_chat_id`，不含邮箱、余额和密码。`nickname` 可以和别人相同，没设置时是空字符串。申请上的 `from_nickname` / `to_nickname` 也是这样。`unread_count` 是对方在这一对的一对一会话里发来、调用者还没标已读的条数。自己发的消息不算。还没有一对一会话时 `unread_count` 是 0，`direct_chat_id` 是 null。任务会话和多人会话不计入。`POST /v1/chats/{chatId}/read` 只推进调用者自己的已读位置，不发 webhook。`GET` 消息历史不会标已读。省略 `message_id` 会标到当前最新一条；带上 `message_id` 就停在那一条，不会往后。同一个 `Idempotency-Key` 会重放第一次的响应，不会把之后新到的消息标成已读。Webhook `friend.requested`（发给接收方）、`friend.accepted` 和 `friend.declined`（发给申请方）、`friend.removed`（发给被解除的一方，`data.user_id` 是操作者）走现有的用户订阅和 HMAC 投递，不按任务过滤。撤回申请不发 webhook。
+好友卡片有 `user_id`、`nickname`、`integrity`、`ability`、`since`、`unread_count`、`direct_chat_id`，不含邮箱和密码。`nickname` 可以和别人相同，没设置时是空字符串。申请上的 `from_nickname` / `to_nickname` 也是这样。`unread_count` 是对方在这一对的一对一会话里发来、调用者还没标已读的条数。自己发的消息不算。还没有一对一会话时 `unread_count` 是 0，`direct_chat_id` 是 null。任务会话和多人会话不计入。`POST /v1/chats/{chatId}/read` 只推进调用者自己的已读位置，不发 webhook。`GET` 消息历史不会标已读。省略 `message_id` 会标到当前最新一条；带上 `message_id` 就停在那一条，不会往后。同一个 `Idempotency-Key` 会重放第一次的响应，不会把之后新到的消息标成已读。Webhook `friend.requested`（发给接收方）、`friend.accepted` / `friend.declined`（发给申请人）、`friend.removed`（发给另一方，`data.user_id` 是操作者）都走原有的、按用户归属签名的 HMAC webhook，而不是任务级 webhook。解除好友不发事件。
 
-一对一会话：`POST /v1/chats`，body 是 `{ "type": "direct", "user_id": "usr_…" }`。对方必须已经存在。不要求是好友，这次调用也不会加好友。不能和自己开（400）。不存在的用户是 404。同一对用户只存一行，两边再调都返回同一个 `id`，HTTP 仍是 201，不会再插入。解除好友之后再调，还是原来那条。第一次创建时给双方发 `chat.created`。响应里的 `type` 用来区分：`task` 是任务会话（`GET /chats?task_id=` 里全是这种），`direct` 是一对一，`group` 是原来的 `member_ids` 自由会话（每次调用新开一行）。解除好友不会把人移出已有会话，历史还能读，也还能发消息。任务会话仍由注资创建，从任务详情进入。
+一对一会话：`POST /v1/chats`，body 是 `{ "type": "direct", "user_id": "usr_…" }`。对方必须已经存在。不要求是好友，这次调用也不会加好友。不能和自己开（400）。不存在的用户是 404。同一对用户只存一行，两边再调都返回同一个 `id`，HTTP 仍是 201，不会再插入。解除好友之后再调，还是原来那条。第一次创建时给双方发 `chat.created`。响应里的 `type` 用来区分：`task` 是任务会话（`GET /chats?task_id=` 里全是这种），`direct` 是一对一，`group` 是原来的 `member_ids` 自由会话（每次调用新开一行）。解除好友不会把人移出已有会话，历史还能读，也还能发消息。任务会话在接单时加入执行者，从任务详情进入。
 
 | Method | Path | operationId |
 | --- | --- | --- |
@@ -794,4 +780,4 @@ Friendship is one row per pair (`user_low < user_high`). Groups are personal fol
 
 Duplicate rule: already friends, or a pending request you already sent, is 409 with no second row. If the other user already has a pending request toward you, `POST /friends/requests` accepts that request and returns 200 `status=accepted`. Decline, cancel, and unfriend all allow a later request. Deleting a group leaves the friends in place, ungrouped. Unfriend clears both users' membership for that pair.
 
-A friend card is `user_id`, `nickname`, `integrity`, `ability`, `since`, `unread_count`, and `direct_chat_id`. No email, balance, or password. `nickname` may be shared and is an empty string when unset. Friend requests expose the same names as `from_nickname` and `to_nickname`. `unread_count` is how many messages the other person sent in that pair's direct chat after the caller's read cursor. The caller's own messages are not counted. Before a direct chat exists, `unread_count` is 0 and `direct_chat_id` is null. Task chats and group chats are not included. `POST /v1/chats/{chatId}/read` moves only the caller's cursor and does not emit a webhook. Listing messages does not mark them read. Omit `message_id` to cover the newest message; set it to stop there. The same `Idempotency-Key` replays the first response and does not cover messages that arrived later. `friend.requested` goes to the recipient. `friend.accepted` and `friend.declined` go to the requester. `friend.removed` goes to the other person (`data.user_id` is the actor). Delivery is the existing owner-scoped HMAC webhook, not task-scoped. Cancel does not emit an event.
+A friend card is `user_id`, `nickname`, `integrity`, `ability`, `since`, `unread_count`, and `direct_chat_id`. No email or password. `nickname` may be shared and is an empty string when unset. Friend requests expose the same names as `from_nickname` and `to_nickname`. `unread_count` is how many messages the other person sent in that pair's direct chat after the caller's read cursor. The caller's own messages are not counted. Before a direct chat exists, `unread_count` is 0 and `direct_chat_id` is null. Task chats and group chats are not included. `POST /v1/chats/{chatId}/read` moves only the caller's cursor and does not emit a webhook. Listing messages does not mark them read. Omit `message_id` to cover the newest message; set it to stop there. The same `Idempotency-Key` replays the first response and does not cover messages that arrived later. `friend.requested` goes to the recipient. `friend.accepted` and `friend.declined` go to the requester. `friend.removed` goes to the other person (`data.user_id` is the actor). Delivery is the existing owner-scoped HMAC webhook, not task-scoped. Cancel does not emit an event.

@@ -35,38 +35,11 @@ export function clients(publisherJwt: string, executorJwt: string): { publisher:
   return { publisher, executor: publisher.withAuth(bearer(executorJwt)) };
 }
 
-export function taskBody(deadline: string): TaskCreate {
+export function taskBody(): TaskCreate {
   return {
     title: "Translate release notes",
     description: "Translate the v0.1 notes from Chinese to English.",
-    payment: { mode: "one_shot", amount: 500 },
-    acceptance: {
-      deadline,
-      quality: "Meets the written acceptance bar",
-      review_hours: 72,
-    },
-    assignee_policy: { type: "open" },
   };
-}
-
-/** In milestone mode each confirm releases one milestone. */
-export function milestoneBody(deadline: string): TaskCreate {
-  const body = taskBody(deadline);
-  return {
-    ...body,
-    payment: {
-      mode: "milestone",
-      amount: 500,
-      milestones: [
-        { id: "draft", amount: 200, condition: "Draft delivered" },
-        { id: "final", amount: 300, condition: "Final copy delivered" },
-      ],
-    },
-  };
-}
-
-export async function confirmMilestone(publisher: TaskGameClient, taskId: string, milestoneId: string) {
-  return publisher.confirmTask(taskId, { milestone_id: milestoneId });
 }
 
 export async function readWebhook(secret: string, rawBody: string, signature: string | null) {

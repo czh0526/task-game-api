@@ -29,14 +29,11 @@ func (o *overlayRepos) Users() store.UserRepo {
 func (o *overlayRepos) Webhooks() store.WebhookRepo {
 	return &overlayWebhookRepo{s: o.s, inner: o.inner.Webhooks(), cell: o.cell}
 }
-func (o *overlayRepos) Tasks() store.TaskRepo             { return o.inner.Tasks() }
-func (o *overlayRepos) Submissions() store.SubmissionRepo { return o.inner.Submissions() }
-func (o *overlayRepos) Escrow() store.EscrowRepo          { return o.inner.Escrow() }
-func (o *overlayRepos) Deliveries() store.DeliveryRepo    { return o.inner.Deliveries() }
+func (o *overlayRepos) Tasks() store.TaskRepo          { return o.inner.Tasks() }
+func (o *overlayRepos) Deliveries() store.DeliveryRepo { return o.inner.Deliveries() }
 func (o *overlayRepos) Chats() store.ChatRepo {
 	return &overlayChatRepo{s: o.s, inner: o.inner.Chats(), cell: o.cell}
 }
-func (o *overlayRepos) Invites() store.InviteRepo { return o.inner.Invites() }
 func (o *overlayRepos) Friends() store.FriendRepo {
 	return &overlayFriendRepo{s: o.s, inner: o.inner.Friends(), cell: o.cell}
 }
@@ -139,10 +136,6 @@ func (r *overlayUserRepo) GetAvatar(ctx context.Context, id string) (model.UserA
 		}
 	}
 	return model.UserAvatar{}, store.ErrNotFound
-}
-
-func (r *overlayUserRepo) AddBalance(ctx context.Context, id string, delta int64) error {
-	return r.repoFor(ctx, id).AddBalance(ctx, id, delta)
 }
 
 func (r *overlayUserRepo) ApplyScore(ctx context.Context, id string, deltaIntegrity, deltaAbility int64) error {

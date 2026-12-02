@@ -55,20 +55,11 @@ Auth:
 Store:
   Driver: mysql
   DSN: "root:123456@tcp(127.0.0.1:3306)/taskgame?charset=utf8mb4"
-Escrow:
-  InitialBalance: 1000000
-  Currency: credits
-  ArbiterUserIds:
-    - usr_arbiter
 Webhook:
   Mode: log
   Interval: 2s
   Timeout: 5s
   MaxAttempts: 3
-AutoSettle:
-  Enabled: true
-  Interval: 30s
-  OpenTimeout: 72h
 Scale:
 `
 

@@ -1,32 +1,11 @@
 import { isTaskGameError, type TaskStatus } from "taskgame-client";
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
-  draft: "草稿",
   open: "待接单",
   active: "进行中",
-  in_review: "待结算",
-  disputed: "争议中",
-  settled: "已结算",
+  in_review: "待确认",
+  settled: "已完成",
   cancelled: "已取消",
-};
-
-export const ASSIGNEE_POLICY_LABEL: Record<string, string> = {
-  specific: "指定服务者",
-  criteria: "按条件接单",
-  open: "开放接单",
-};
-
-export const ENTRY_LABEL: Record<string, string> = {
-  hold: "托管",
-  release: "拨付",
-  refund: "退回",
-  freeze: "冻结",
-  unfreeze: "解冻",
-};
-
-export const PAYMENT_MODE_LABEL: Record<string, string> = {
-  one_shot: "一次性",
-  milestone: "分阶段",
 };
 
 export const URGENCY_LABEL: Record<string, string> = {
@@ -64,18 +43,6 @@ export function executorRequirementLabel(value: string): string {
   return EXECUTOR_REQUIREMENT_PRESETS.find((item) => item.value === value)?.label ?? value;
 }
 
-export const MILESTONE_STATUS_LABEL: Record<string, string> = {
-  pending: "待完成",
-  submitted: "待结算",
-  released: "已拨付",
-  disputed: "争议中",
-};
-
-export function formatCredits(amount: number | null | undefined): string {
-  if (amount === null || amount === undefined || Number.isNaN(amount)) return "—";
-  return `${amount.toLocaleString("zh-CN")} 积分`;
-}
-
 export function formatTime(value: string | null | undefined): string {
   if (!value) return "—";
   const date = new Date(value);
@@ -105,18 +72,6 @@ export function formatError(error: unknown): string {
     return error.message;
   }
   return "请求失败";
-}
-
-export function confirmFailure(error: unknown): { text: string } {
-  return { text: formatError(error) };
-}
-
-export function parseIntStrict(value: string): number | null {
-  const trimmed = value.trim();
-  if (!/^-?\d+$/.test(trimmed)) return null;
-  const number = Number(trimmed);
-  if (!Number.isSafeInteger(number)) return null;
-  return number;
 }
 
 const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;

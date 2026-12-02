@@ -10,12 +10,10 @@ import (
 // Config is the process config loaded from etc/taskgame.yaml.
 type Config struct {
 	rest.RestConf
-	Auth       AuthConf
-	Store      StoreConf
-	Scale      ScaleConf
-	Escrow     EscrowConf
-	Webhook    WebhookConf
-	AutoSettle AutoSettleConf
+	Auth    AuthConf
+	Store   StoreConf
+	Scale   ScaleConf
+	Webhook WebhookConf
 }
 
 // AuthConf is HS256 JWT verification plus static X-Api-Key mappings.
@@ -279,14 +277,6 @@ func (c ScaleConf) Validate() error {
 	return nil
 }
 
-// EscrowConf is the simulated credit ledger. No real payment provider is called.
-type EscrowConf struct {
-	InitialBalance int64  `json:",default=1000000"`
-	Currency       string `json:",default=credits"`
-	// ArbiterUserIds may call POST /tasks/{taskId}/arbitrate. Publisher and executor are not arbiters.
-	ArbiterUserIds []string `json:",optional"`
-}
-
 // WebhookConf controls the outbound delivery worker.
 // Mode log records the signature and does not POST. Mode post delivers HTTP.
 type WebhookConf struct {
@@ -294,12 +284,4 @@ type WebhookConf struct {
 	Interval    time.Duration `json:",default=2s"`
 	Timeout     time.Duration `json:",default=5s"`
 	MaxAttempts int           `json:",default=3"`
-}
-
-// AutoSettleConf runs review auto-settle and the workflow timeouts.
-// Zero timeout durations mean 72h, the same window as review_hours.
-type AutoSettleConf struct {
-	Enabled     bool          `json:",default=true"`
-	Interval    time.Duration `json:",default=30s"`
-	OpenTimeout time.Duration `json:",default=72h"`
 }

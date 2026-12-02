@@ -106,7 +106,7 @@ func TestThreeCellsHaveIdenticalSchemas(t *testing.T) {
 		t.Fatalf("Len = %d, want 3", st.Len())
 	}
 	base := tableNames(t, dsns[0])
-	for _, name := range []string{"users", "tasks", "messages", "chats", "escrow_accounts", "submissions", "webhooks", "friendships"} {
+	for _, name := range []string{"users", "tasks", "messages", "chats", "webhooks", "friendships"} {
 		found := false
 		for _, got := range base {
 			if got == name {
@@ -128,13 +128,6 @@ func taskReq() *types.CreateTaskReq {
 	return &types.CreateTaskReq{
 		Title:       "Split me across cells",
 		Description: "A task used to prove horizontal distribution.",
-		Payment:     types.Payment{Mode: model.PayOneShot, Amount: 100},
-		Acceptance: types.Acceptance{
-			Deadline:    time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339),
-			Quality:     "done",
-			ReviewHours: 72,
-		},
-		AssigneePolicy: types.AssigneePolicy{Type: model.PolicyOpen},
 	}
 }
 

@@ -12,146 +12,59 @@ type (
 		Status string `json:"status"`
 	}
 	ListTasksReq {
-		Status         string `form:"status,optional,options=draft|open|active|in_review|disputed|settled|cancelled"`
+		Status         string `form:"status,optional,options=open|active|in_review|settled|cancelled"`
 		Employment     string `form:"employment,optional,options=full_time|part_time|hourly|piece_rate|other"`
 		Limit          int64  `form:"limit,optional"`
 		Cursor         string `form:"cursor,optional"`
-		Assignable     string `form:"assignable,optional"`
 		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 	}
 	TaskList {
 		Items      []Task  `json:"items"`
 		NextCursor *string `json:"next_cursor,optional"`
 	}
-	Payment {
-		Mode       string      `json:"mode,options=one_shot|milestone"`
-		Amount     int64       `json:"amount"`
-		Milestones []Milestone `json:"milestones,optional,omitempty"`
-		Conditions []string    `json:"conditions,optional,omitempty"`
-	}
-	Milestone {
-		Id        string `json:"id"`
-		Amount    int64  `json:"amount"`
-		Condition string `json:"condition"`
-		Status    string `json:"status,optional,options=pending|submitted|released|disputed"`
-	}
-	Acceptance {
-		Deadline    string   `json:"deadline"`
-		Quality     string   `json:"quality"`
-		Constraints []string `json:"constraints,optional,omitempty"`
-		ReviewHours  int64    `json:"review_hours,optional"`
-		MaxRevisions int64    `json:"max_revisions,optional"`
-	}
-	AssigneePolicy {
-		Type       string   `json:"type,options=specific|criteria|open"`
-		UserIds    []string `json:"user_ids,optional,omitempty"`
-		MinAbility *int64   `json:"min_ability,optional,omitempty"`
+	TaskAttributes {
+		Location             string   `json:"location,optional,omitempty"`
+		Latitude             *float64 `json:"latitude,optional,omitempty"`
+		Longitude            *float64 `json:"longitude,optional,omitempty"`
+		Urgency              string   `json:"urgency,optional,omitempty,options=within_3_days|within_week|other"`
+		Recurrence           string   `json:"recurrence,optional,omitempty,options=one_time|daily|weekly|monthly"`
+		Employment           string   `json:"employment,optional,omitempty,options=full_time|part_time|hourly|piece_rate|other"`
+		ExecutorRequirements []string `json:"executor_requirements,optional,omitempty"`
 	}
 	CreateTaskReq {
 		IdempotencyKey string         `header:"Idempotency-Key,optional" json:"-"`
 		Title          string         `json:"title"`
 		Description    string         `json:"description"`
-		Payment        Payment        `json:"payment"`
-		Acceptance     Acceptance     `json:"acceptance"`
-		AssigneePolicy AssigneePolicy `json:"assignee_policy"`
-	}
-	EscrowEntry {
-		Id        string `json:"id"`
-		Type      string `json:"type"`
-		Amount    int64  `json:"amount"`
-		ToUserId  string `json:"to_user_id,optional,omitempty"`
-		CreatedAt string `json:"created_at"`
-	}
-	EscrowAccount {
-		Id       string        `json:"id"`
-		Held     int64         `json:"held"`
-		Currency string        `json:"currency"`
-		Entries  []EscrowEntry `json:"entries"`
+		Keywords       []string       `json:"keywords,optional,omitempty"`
+		Attributes     TaskAttributes `json:"attributes,optional,omitempty"`
 	}
 	Task {
 		Title          string         `json:"title"`
 		Description    string         `json:"description"`
-		Payment        Payment        `json:"payment"`
-		Acceptance     Acceptance     `json:"acceptance"`
-		AssigneePolicy AssigneePolicy `json:"assignee_policy"`
+		Keywords       []string       `json:"keywords,omitempty"`
+		Attributes     TaskAttributes `json:"attributes,omitempty"`
 		Id             string         `json:"id"`
 		Status         string         `json:"status"`
 		PublisherId    string         `json:"publisher_id"`
 		ExecutorIds    []string       `json:"executor_ids"`
 		ReviewDeadline *string        `json:"review_deadline,optional"`
-		Escrow         *EscrowAccount `json:"escrow,optional,omitempty"`
 		CreatedAt      string         `json:"created_at"`
 		UpdatedAt      string         `json:"updated_at"`
 	}
 	GetTaskReq {
 		TaskId string `path:"taskId" json:"-"`
 	}
-	FundTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-	}
 	AcceptTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-	}
-	SubmitTaskReq {
-		TaskId         string                 `path:"taskId" json:"-"`
-		IdempotencyKey string                 `header:"Idempotency-Key,optional" json:"-"`
-		MilestoneId    string                 `json:"milestone_id,optional"`
-		Payload        map[string]interface{} `json:"payload"`
-		Note           string                 `json:"note,optional,omitempty"`
-	}
-	ConfirmTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-		MilestoneId    string `json:"milestone_id,optional"`
-	}
-	DisputeTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-		Reason         string `json:"reason"`
-	}
-	CancelTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-		Reason         string `json:"reason,optional"`
-	}
-	ReviseTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-		Reason         string `json:"reason"`
-	}
-	ResolveTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-		Outcome        string `json:"outcome"`
-		Reason         string `json:"reason,optional"`
-	}
-	ArbitrateTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-		Outcome        string `json:"outcome"`
-		Reason         string `json:"reason"`
-	}
-	InviteUsersReq {
-		TaskId         string   `path:"taskId" json:"-"`
-		IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
-		UserIds        []string `json:"user_ids"`
-	}
-	SetAssigneesReq {
-		TaskId         string   `path:"taskId" json:"-"`
-		IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
-		UserIds        []string `json:"user_ids"`
-	}
-	ListTaskInvitesReq {
 		TaskId string `path:"taskId" json:"-"`
 	}
-	ListMyInvitesReq {
-		Status string `form:"status,optional"`
+	CompleteTaskReq {
+		TaskId string `path:"taskId" json:"-"`
 	}
-	DeclineInviteReq {
-		InviteId       string `path:"inviteId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
+	ConfirmTaskReq {
+		TaskId string `path:"taskId" json:"-"`
+	}
+	CancelTaskReq {
+		TaskId string `path:"taskId" json:"-"`
 	}
 	GetChatReq {
 		ChatId string `path:"chatId" json:"-"`
@@ -196,17 +109,6 @@ type (
 	MessageList {
 		Items      []Message `json:"items"`
 		NextCursor *string   `json:"next_cursor,optional"`
-	}
-	Invite {
-		Id        string `json:"id"`
-		TaskId    string `json:"task_id"`
-		UserId    string `json:"user_id"`
-		Status    string `json:"status"`
-		CreatedAt string `json:"created_at"`
-		UpdatedAt string `json:"updated_at"`
-	}
-	InviteList {
-		Items []Invite `json:"items"`
 	}
 	PostMessageReq {
 		ChatId         string `path:"chatId" json:"-"`
@@ -554,41 +456,17 @@ service taskgame {
 	@handler getTask
 	get /tasks/:taskId (GetTaskReq) returns (Task)
 
-	@handler fundTask
-	post /tasks/:taskId/fund (FundTaskReq) returns (Task)
-
 	@handler acceptTask
 	post /tasks/:taskId/accept (AcceptTaskReq) returns (Task)
 
-	@handler submitTask
-	post /tasks/:taskId/submit (SubmitTaskReq) returns (Task)
+	@handler completeTask
+	post /tasks/:taskId/complete (CompleteTaskReq) returns (Task)
 
 	@handler confirmTask
 	post /tasks/:taskId/confirm (ConfirmTaskReq) returns (Task)
 
-	@handler disputeTask
-	post /tasks/:taskId/dispute (DisputeTaskReq) returns (Task)
-
 	@handler cancelTask
 	post /tasks/:taskId/cancel (CancelTaskReq) returns (Task)
-
-	@handler reviseTask
-	post /tasks/:taskId/revise (ReviseTaskReq) returns (Task)
-
-	@handler resolveTask
-	post /tasks/:taskId/resolve (ResolveTaskReq) returns (Task)
-
-	@handler arbitrateTask
-	post /tasks/:taskId/arbitrate (ArbitrateTaskReq) returns (Task)
-
-	@handler listTaskInvites
-	get /tasks/:taskId/invites (ListTaskInvitesReq) returns (InviteList)
-
-	@handler inviteTask
-	post /tasks/:taskId/invites (InviteUsersReq) returns (InviteList)
-
-	@handler setAssignees
-	put /tasks/:taskId/assignees (SetAssigneesReq) returns (Task)
 }
 
 @server (
@@ -637,12 +515,6 @@ service taskgame {
 
 	@handler updateMe
 	patch /me (PatchMeReq) returns (UserSummary)
-
-	@handler listMyInvites
-	get /me/invites (ListMyInvitesReq) returns (InviteList)
-
-	@handler declineInvite
-	post /invites/:inviteId/decline (DeclineInviteReq) returns (Invite)
 
 	@handler putMeAvatar
 	put /me/avatar (PutMeAvatarReq) returns (AvatarSummary)

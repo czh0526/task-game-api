@@ -67,17 +67,11 @@ Auth:
 Store:
   Driver: sqlite
   DSN: %q
-Escrow:
-  InitialBalance: 1000000
-  Currency: credits
 Webhook:
   Mode: log
   Interval: 1s
   Timeout: 1s
   MaxAttempts: 2
-AutoSettle:
-  Enabled: false
-  Interval: 1s
 `, port, dsn)
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -111,11 +105,6 @@ AutoSettle:
 	if status, _ := do(t, http.MethodPost, base+"/v1/tasks", "", nil); status != http.StatusUnauthorized {
 		t.Fatalf("anonymous create status %d", status)
 	}
-	if status, _ := do(t, http.MethodGet, base+"/v1/tasks?assignable=me", "", nil); status != http.StatusUnauthorized {
-		t.Fatalf("anonymous assignable status %d", status)
-	}
-
-	deadline := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	createBody := map[string]any{
 		"title":       "Translate release notes",
 		"description": "Translate the v0.1 notes from Chinese to English.",
@@ -126,11 +115,6 @@ AutoSettle:
 			"recurrence":            "weekly",
 			"executor_requirements": []string{"human", "experienced", "human"},
 		},
-		"payment":     map[string]any{"mode": "one_shot", "amount": 500},
-		"acceptance": map[string]any{
-			"deadline": deadline, "quality": "Complete translation", "review_hours": 72,
-		},
-		"assignee_policy": map[string]any{"type": "open"},
 	}
 	status, raw := do(t, http.MethodPost, base+"/v1/tasks", "dev-publisher-key", createBody, "Idempotency-Key", "http-create")
 	if status != http.StatusCreated {
@@ -147,7 +131,7 @@ AutoSettle:
 			ExecutorRequirements []string `json:"executor_requirements"`
 		} `json:"attributes"`
 	}
-	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" || created.Status != "draft" {
+	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" || created.Status != "open" {
 		t.Fatalf("create body %s", raw)
 	}
 	if len(created.Keywords) != 2 || created.Keywords[0] != "translation" || created.Keywords[1] != "docs" {
@@ -160,11 +144,6 @@ AutoSettle:
 	if len(a.ExecutorRequirements) != 2 || a.ExecutorRequirements[0] != "human" || a.ExecutorRequirements[1] != "experienced" {
 		t.Fatalf("executor_requirements round-trip / dedupe: %v", a.ExecutorRequirements)
 	}
-	status, raw = do(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/fund", "dev-publisher-key", nil)
-	if status != http.StatusOK {
-		t.Fatalf("fund %d %s", status, raw)
-	}
-
 	tok, err := auth.SignHS256(c.Auth.JwtSecret, "usr_executor", time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -173,13 +152,11 @@ AutoSettle:
 	if status != http.StatusOK {
 		t.Fatalf("accept %d %s", status, raw)
 	}
-	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/submit", tok, map[string]any{
-		"payload": map[string]any{"body": "translated"}, "note": "done",
-	})
+	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/complete", tok, nil)
 	if status != http.StatusOK {
-		t.Fatalf("submit %d %s", status, raw)
+		t.Fatalf("complete %d %s", status, raw)
 	}
-	status, raw = do(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/confirm", "dev-publisher-key", map[string]any{})
+	status, raw = do(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/confirm", "dev-publisher-key", nil)
 	if status != http.StatusOK {
 		t.Fatalf("confirm %d %s", status, raw)
 	}
@@ -189,14 +166,11 @@ AutoSettle:
 	}
 	var got struct {
 		Status string `json:"status"`
-		Escrow struct {
-			Held int64 `json:"held"`
-		} `json:"escrow"`
 	}
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != "settled" || got.Escrow.Held != 0 {
+	if got.Status != "settled" {
 		t.Fatalf("final %+v", got)
 	}
 	status, raw = do(t, http.MethodGet, base+"/v1/users/usr_executor/scores", "dev-publisher-key", nil)
@@ -393,13 +367,9 @@ func exercisePasswordAuth(t *testing.T, base, secret string) {
 		t.Fatalf("executor body %s", raw)
 	}
 
-	deadline := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks", pub.AccessToken, map[string]any{
-		"title":           "Password account task",
-		"description":     "Created with a register JWT.",
-		"payment":         map[string]any{"mode": "one_shot", "amount": 500},
-		"acceptance":      map[string]any{"deadline": deadline, "quality": "Done", "review_hours": 72},
-		"assignee_policy": map[string]any{"type": "open"},
+		"title":       "Password account task",
+		"description": "Created with a register JWT.",
 	})
 	if status != http.StatusCreated {
 		t.Fatalf("jwt create %d %s", status, raw)
@@ -409,10 +379,6 @@ func exercisePasswordAuth(t *testing.T, base, secret string) {
 	}
 	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" {
 		t.Fatalf("jwt create body %s", raw)
-	}
-	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/fund", pub.AccessToken, nil)
-	if status != http.StatusOK {
-		t.Fatalf("jwt fund %d %s", status, raw)
 	}
 	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/accept", exe.AccessToken, map[string]any{})
 	if status != http.StatusOK || !strings.Contains(string(raw), `"active"`) {

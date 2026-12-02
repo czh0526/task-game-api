@@ -4,22 +4,7 @@
 package types
 
 type AcceptTaskReq struct {
-	TaskId         string `path:"taskId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-}
-
-type Acceptance struct {
-	Deadline     string   `json:"deadline"`
-	Quality      string   `json:"quality"`
-	Constraints  []string `json:"constraints,optional,omitempty"`
-	ReviewHours  int64    `json:"review_hours,optional"`
-	MaxRevisions int64    `json:"max_revisions,optional"`
-}
-
-type AssigneePolicy struct {
-	Type       string   `json:"type,options=specific|criteria|open"`
-	UserIds    []string `json:"user_ids,optional,omitempty"`
-	MinAbility *int64   `json:"min_ability,optional,omitempty"`
+	TaskId string `path:"taskId" json:"-"`
 }
 
 type Chat struct {
@@ -29,10 +14,12 @@ type Chat struct {
 	MemberIds []string `json:"member_ids"`
 }
 
+type CompleteTaskReq struct {
+	TaskId string `path:"taskId" json:"-"`
+}
+
 type ConfirmTaskReq struct {
-	TaskId         string `path:"taskId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-	MilestoneId    string `json:"milestone_id,optional"`
+	TaskId string `path:"taskId" json:"-"`
 }
 
 type CreateChatReq struct {
@@ -59,9 +46,6 @@ type CreateTaskReq struct {
 	Description    string         `json:"description"`
 	Keywords       []string       `json:"keywords,optional,omitempty"`
 	Attributes     TaskAttributes `json:"attributes,optional,omitempty"`
-	Payment        Payment        `json:"payment"`
-	Acceptance     Acceptance     `json:"acceptance"`
-	AssigneePolicy AssigneePolicy `json:"assignee_policy"`
 }
 
 type CreateWebhookReq struct {
@@ -69,33 +53,6 @@ type CreateWebhookReq struct {
 	Url            string   `json:"url"`
 	Secret         string   `json:"secret"`
 	Events         []string `json:"events"`
-}
-
-type DisputeTaskReq struct {
-	TaskId         string `path:"taskId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-	Reason         string `json:"reason"`
-}
-
-type EscrowAccount struct {
-	Id       string        `json:"id"`
-	Held     int64         `json:"held"`
-	Frozen   int64         `json:"frozen"`
-	Currency string        `json:"currency"`
-	Entries  []EscrowEntry `json:"entries"`
-}
-
-type EscrowEntry struct {
-	Id        string `json:"id"`
-	Type      string `json:"type"`
-	Amount    int64  `json:"amount"`
-	ToUserId  string `json:"to_user_id,optional,omitempty"`
-	CreatedAt string `json:"created_at"`
-}
-
-type FundTaskReq struct {
-	TaskId         string `path:"taskId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 }
 
 type GetTaskReq struct {
@@ -112,21 +69,18 @@ type HealthResp struct {
 
 type ListTasksReq struct {
 	Q                   string   `form:"q,optional"`
-	Status              string   `form:"status,optional,options=draft|open|active|in_review|disputed|settled|cancelled"`
+	Status              string   `form:"status,optional,options=open|active|in_review|settled|cancelled"`
 	Keyword             string   `form:"keyword,optional"`
 	Urgency             string   `form:"urgency,optional,options=within_3_days|within_week|other"`
 	Recurrence          string   `form:"recurrence,optional,options=one_time|daily|weekly|monthly"`
 	Employment          string   `form:"employment,optional,options=full_time|part_time|hourly|piece_rate|other"`
 	ExecutorRequirement string   `form:"executor_requirement,optional"`
-	MinAmount           int64    `form:"min_amount,optional"`
-	MaxAmount           int64    `form:"max_amount,optional"`
 	Latitude            *float64 `form:"latitude,optional"`
 	Longitude           *float64 `form:"longitude,optional"`
 	RadiusKm            float64  `form:"radius_km,optional"`
-	Sort                string   `form:"sort,optional,options=recent|amount_asc|amount_desc|deadline_asc|distance_asc"`
+	Sort                string   `form:"sort,optional,options=recent|deadline_asc|distance_asc"`
 	Limit               int64    `form:"limit,optional"`
 	Cursor              string   `form:"cursor,optional"`
-	Assignable          string   `form:"assignable,optional"`
 	IdempotencyKey      string   `header:"Idempotency-Key,optional" json:"-"`
 }
 
@@ -138,20 +92,6 @@ type Message struct {
 	ChatId        string `json:"chat_id"`
 	SenderId      string `json:"sender_id"`
 	CreatedAt     string `json:"created_at"`
-}
-
-type Milestone struct {
-	Id        string `json:"id"`
-	Amount    int64  `json:"amount"`
-	Condition string `json:"condition"`
-	Status    string `json:"status,optional,options=pending|submitted|released|disputed"`
-}
-
-type Payment struct {
-	Mode       string      `json:"mode,options=one_shot|milestone"`
-	Amount     int64       `json:"amount"`
-	Milestones []Milestone `json:"milestones,optional,omitempty"`
-	Conditions []string    `json:"conditions,optional,omitempty"`
 }
 
 type PostMessageReq struct {
@@ -170,38 +110,18 @@ type ScoreChange struct {
 	CreatedAt      string `json:"created_at"`
 }
 
-type SubmitTaskReq struct {
-	TaskId         string                 `path:"taskId" json:"-"`
-	IdempotencyKey string                 `header:"Idempotency-Key,optional" json:"-"`
-	MilestoneId    string                 `json:"milestone_id,optional"`
-	Payload        map[string]interface{} `json:"payload"`
-	Note           string                 `json:"note,optional,omitempty"`
-}
-
 type Task struct {
-	Title            string            `json:"title"`
-	Description      string            `json:"description"`
-	Keywords         []string          `json:"keywords,omitempty"`
-	Attributes       TaskAttributes    `json:"attributes,omitempty"`
-	Payment          Payment           `json:"payment"`
-	Acceptance       Acceptance        `json:"acceptance"`
-	AssigneePolicy   AssigneePolicy    `json:"assignee_policy"`
-	Id               string            `json:"id"`
-	Status           string            `json:"status"`
-	PublisherId      string            `json:"publisher_id"`
-	ExecutorIds      []string          `json:"executor_ids"`
-	ReviewDeadline   *string           `json:"review_deadline,optional"`
-	OpenDeadline     *string           `json:"open_deadline,optional"`
-	StartDeadline    *string           `json:"start_deadline,optional"`
-	ChatId           *string           `json:"chat_id,optional"`
-	CancelReason     *string           `json:"cancel_reason,optional"`
-	CancelCode       *string           `json:"cancel_code,optional"`
-	CancelledAt      *string           `json:"cancelled_at,optional"`
-	ResolveProposals []ResolveProposal `json:"resolve_proposals,optional,omitempty"`
-	Submissions      []Submission      `json:"submissions,omitempty"`
-	Escrow           *EscrowAccount    `json:"escrow,optional,omitempty"`
-	CreatedAt        string            `json:"created_at"`
-	UpdatedAt        string            `json:"updated_at"`
+	Title          string         `json:"title"`
+	Description    string         `json:"description"`
+	Keywords       []string       `json:"keywords,omitempty"`
+	Attributes     TaskAttributes `json:"attributes,omitempty"`
+	Id             string         `json:"id"`
+	Status         string         `json:"status"`
+	PublisherId    string         `json:"publisher_id"`
+	ExecutorIds    []string       `json:"executor_ids"`
+	ReviewDeadline *string        `json:"review_deadline,optional"`
+	CreatedAt      string         `json:"created_at"`
+	UpdatedAt      string         `json:"updated_at"`
 }
 
 type TaskList struct {
@@ -266,97 +186,8 @@ type GetUserAvatarReq struct {
 	UserId string `path:"userId" json:"-"`
 }
 
-type Submission struct {
-	Id          string         `json:"id"`
-	ExecutorId  string         `json:"executor_id"`
-	MilestoneId *string        `json:"milestone_id"`
-	Payload     map[string]any `json:"payload"`
-	Note        string         `json:"note,omitempty"`
-	Status      string         `json:"status"`
-	CreatedAt   string         `json:"created_at"`
-}
-
-type SplitLine struct {
-	UserId   string `json:"user_id"`
-	Amount   *int64 `json:"amount,optional"`
-	ShareBps *int64 `json:"share_bps,optional"`
-}
-
-type ResolveProposal struct {
-	UserId    string      `json:"user_id"`
-	Side      string      `json:"side"`
-	Outcome   string      `json:"outcome"`
-	Reason    string      `json:"reason,omitempty"`
-	Splits    []SplitLine `json:"splits,omitempty"`
-	CreatedAt string      `json:"created_at"`
-}
-
 type CancelTaskReq struct {
-	TaskId         string `path:"taskId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-	Reason         string `json:"reason,optional"`
-}
-
-type ReviseTaskReq struct {
-	TaskId         string `path:"taskId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-	Reason         string `json:"reason"`
-}
-
-type ResolveTaskReq struct {
-	TaskId         string      `path:"taskId" json:"-"`
-	IdempotencyKey string      `header:"Idempotency-Key,optional" json:"-"`
-	Outcome        string      `json:"outcome"`
-	Reason         string      `json:"reason,optional"`
-	Splits         []SplitLine `json:"splits,optional"`
-}
-
-type ArbitrateTaskReq struct {
-	TaskId         string      `path:"taskId" json:"-"`
-	IdempotencyKey string      `header:"Idempotency-Key,optional" json:"-"`
-	Outcome        string      `json:"outcome"`
-	Reason         string      `json:"reason"`
-	Splits         []SplitLine `json:"splits,optional"`
-}
-
-type InviteUsersReq struct {
-	TaskId         string   `path:"taskId" json:"-"`
-	IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
-	UserIds        []string `json:"user_ids"`
-}
-
-// SetAssigneesReq replaces the whole specific-policy assignee list. Only the
-// publisher may call it, and only while the task is still open.
-type SetAssigneesReq struct {
-	TaskId         string   `path:"taskId" json:"-"`
-	IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
-	UserIds        []string `json:"user_ids"`
-}
-
-type ListTaskInvitesReq struct {
 	TaskId string `path:"taskId" json:"-"`
-}
-
-type ListMyInvitesReq struct {
-	Status string `form:"status,optional"`
-}
-
-type DeclineInviteReq struct {
-	InviteId       string `path:"inviteId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-}
-
-type Invite struct {
-	Id        string `json:"id"`
-	TaskId    string `json:"task_id"`
-	UserId    string `json:"user_id"`
-	Status    string `json:"status"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
-}
-
-type InviteList struct {
-	Items []Invite `json:"items"`
 }
 
 type GetChatReq struct {

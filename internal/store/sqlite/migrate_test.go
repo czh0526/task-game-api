@@ -22,7 +22,6 @@ func TestOpenMigratesExistingUsersTable(t *testing.T) {
 	}
 	_, err = raw.Exec(`CREATE TABLE users (
 		id TEXT PRIMARY KEY,
-		balance INTEGER NOT NULL,
 		integrity INTEGER NOT NULL,
 		ability INTEGER NOT NULL,
 		created_at TEXT NOT NULL
@@ -30,8 +29,8 @@ func TestOpenMigratesExistingUsersTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = raw.Exec(`INSERT INTO users (id, balance, integrity, ability, created_at)
-		VALUES ('usr_publisher', 10, 1, 2, '2026-11-04T12:00:00.000000000Z')`)
+	_, err = raw.Exec(`INSERT INTO users (id, integrity, ability, created_at)
+		VALUES ('usr_publisher', 1, 2, '2026-11-04T12:00:00.000000000Z')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,14 +50,14 @@ func TestOpenMigratesExistingUsersTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if old.Email != "" || old.Nickname != "" || old.Balance != 10 || old.PasswordHash != "" {
+	if old.Email != "" || old.Nickname != "" || old.PasswordHash != "" {
 		t.Fatalf("migrated dev user %+v", old)
 	}
 	if err := st.Users().SetNickname(ctx, "usr_publisher", "老用户"); err != nil {
 		t.Fatal(err)
 	}
 	named, err := st.Users().Get(ctx, "usr_publisher")
-	if err != nil || named.Nickname != "老用户" || named.Balance != 10 {
+	if err != nil || named.Nickname != "老用户" {
 		t.Fatalf("nickname after migrate %+v %v", named, err)
 	}
 	if err := st.Users().SetNickname(ctx, "usr_missing", "x"); !errors.Is(err, store.ErrNotFound) {
@@ -72,11 +71,11 @@ func TestOpenMigratesExistingUsersTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Email != "a@example.com" || created.Nickname != "" || created.Balance != 1000 || created.PasswordHash != "" {
+	if created.Email != "a@example.com" || created.Nickname != "" || created.PasswordHash != "" {
 		t.Fatalf("registered %+v", created)
 	}
 	again, err := st.Users().Ensure(ctx, "usr_newuser", now)
-	if err != nil || again.Email != "a@example.com" || again.Balance != 1000 {
+	if err != nil || again.Email != "a@example.com" {
 		t.Fatalf("ensure overwrote account %+v %v", again, err)
 	}
 	full, err := st.Users().GetByEmail(ctx, "a@example.com")
@@ -97,7 +96,6 @@ func TestOpenMigratesChatType(t *testing.T) {
 	_, err = raw.Exec(`
 		CREATE TABLE users (
 			id TEXT PRIMARY KEY,
-			balance INTEGER NOT NULL,
 			integrity INTEGER NOT NULL,
 			ability INTEGER NOT NULL,
 			created_at TEXT NOT NULL
@@ -177,7 +175,7 @@ func TestOpenMigratesOldWebhookDeliveries(t *testing.T) {
 	}
 	_, err = raw.Exec(`INSERT INTO webhook_deliveries
 		(id, webhook_id, event_id, event_type, body, status, attempts, last_error, created_at)
-		VALUES ('dlv_old', 'wh_old', 'evt_old', 'task.funded', '{}', 'pending', 0, '', '2026-11-04T12:00:00.000000000Z')`)
+		VALUES ('dlv_old', 'wh_old', 'evt_old', 'task.settled', '{}', 'pending', 0, '', '2026-11-04T12:00:00.000000000Z')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +192,7 @@ func TestOpenMigratesOldWebhookDeliveries(t *testing.T) {
 	now := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
 	if err := st.Webhooks().Insert(ctx, model.Webhook{
 		ID: "wh_old", OwnerID: "usr_publisher", URL: "http://127.0.0.1/hook", Secret: "secret-secret-secret",
-		Events: []string{"task.funded"}, CreatedAt: now,
+		Events: []string{model.EventTaskSettled}, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}

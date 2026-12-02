@@ -68,7 +68,6 @@ func TestAvatarOnFreshAndUpgradedSchema(t *testing.T) {
 	if _, err := rawDB.Exec(`
 		CREATE TABLE users (
 			id VARCHAR(128) NOT NULL PRIMARY KEY,
-			balance BIGINT NOT NULL,
 			integrity BIGINT NOT NULL,
 			ability BIGINT NOT NULL,
 			created_at VARCHAR(40) NOT NULL,
@@ -121,7 +120,7 @@ func TestMigrateTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := st.Users().Get(ctx, "usr_publisher")
-	if err != nil || got.Balance != 1000 {
+	if err != nil || got.ID != "usr_publisher" {
 		t.Fatalf("user %+v %v", got, err)
 	}
 }
@@ -136,7 +135,6 @@ func TestFiltersAndClaim(t *testing.T) {
 		Status: model.StatusOpen, PublisherID: "usr_publisher",
 		Keywords:   []string{"design"},
 		Attributes: model.TaskAttributes{Latitude: &lat, Longitude: &lon, Urgency: model.UrgencyWithin3Days},
-		Payment:    model.Payment{Mode: model.PayOneShot, Amount: 500},
 		Acceptance: model.Acceptance{Deadline: now.Add(24 * time.Hour), Quality: "clear"},
 		CreatedAt:  now, UpdatedAt: now,
 	}
@@ -156,12 +154,12 @@ func TestFiltersAndClaim(t *testing.T) {
 
 	if err := st.Webhooks().Insert(ctx, model.Webhook{
 		ID: "wh_1", OwnerID: "usr_publisher", URL: "http://127.0.0.1/hook", Secret: "secret-secret-secret",
-		Events: []string{"task.funded"}, CreatedAt: now,
+		Events: []string{model.EventTaskSettled}, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Deliveries().Insert(ctx, model.Delivery{
-		ID: "dlv_1", WebhookID: "wh_1", EventID: "evt_1", EventType: "task.funded",
+		ID: "dlv_1", WebhookID: "wh_1", EventID: "evt_1", EventType: model.EventTaskSettled,
 		Body: "{}", Status: model.DeliveryPending, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -274,22 +272,22 @@ func TestSchemaScriptSplitting(t *testing.T) {
 	if len(stmts) == 0 {
 		t.Fatal("schema script produced no statements")
 	}
-	var submissions string
+	var deliveries string
 	for _, stmt := range stmts {
 		lower := strings.ToLower(stmt)
 		if strings.HasPrefix(lower, "payload keeps") {
 			t.Fatalf("comment semicolon leaked into a statement: %q", stmt)
 		}
-		if strings.Contains(stmt, "CREATE TABLE IF NOT EXISTS submissions") {
-			submissions = stmt
+		if strings.Contains(stmt, "CREATE TABLE IF NOT EXISTS webhook_deliveries") {
+			deliveries = stmt
 		}
 	}
-	if submissions == "" {
-		t.Fatal("submissions CREATE TABLE statement is missing")
+	if deliveries == "" {
+		t.Fatal("webhook_deliveries CREATE TABLE statement is missing")
 	}
-	for _, want := range []string{"payload_ref VARCHAR(128)", "PRIMARY KEY (id)", "ENGINE=InnoDB"} {
-		if !strings.Contains(submissions, want) {
-			t.Fatalf("submissions statement lost %q after comment splitting:\n%s", want, submissions)
+	for _, want := range []string{"body_ref VARCHAR(128)", "PRIMARY KEY (id)", "ENGINE=InnoDB"} {
+		if !strings.Contains(deliveries, want) {
+			t.Fatalf("webhook_deliveries statement lost %q after comment splitting:\n%s", want, deliveries)
 		}
 	}
 }

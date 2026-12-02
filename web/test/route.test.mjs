@@ -45,7 +45,6 @@ test("protected routes are defined by the URL, not sign-in state", () => {
   assert.equal(isProtectedRoute({ name: "profile" }), true);
   assert.equal(isProtectedRoute({ name: "worker", id: "usr_a" }), false);
   assert.equal(isProtectedRoute({ name: "scores" }), true);
-  assert.equal(isProtectedRoute({ name: "invites" }), true);
 });
 
 test("after-login redirect honours a safe next hash", () => {
@@ -71,6 +70,21 @@ test("employment query preselects publish and list views", () => {
   assert.deepEqual(parseRoute("#/tasks?employment=unknown"), { name: "tasks" });
   assert.equal(href.tasksByEmployment("full_time"), "#/tasks?employment=full_time");
   assert.equal(href.newTaskWithEmployment("part_time"), "#/tasks/new?employment=part_time");
+});
+
+test("publish dropdown categories preselect the keyword field", () => {
+  assert.deepEqual(parseRoute(`#/tasks/new?keyword=${encodeURIComponent("保洁")}`), { name: "new", keyword: "保洁" });
+  assert.deepEqual(parseRoute("#/tasks/new?employment=hourly&keyword=design"), {
+    name: "new",
+    employment: "hourly",
+    keyword: "design",
+  });
+  assert.deepEqual(parseRoute("#/tasks/new?keyword=%20%20"), { name: "new" });
+  assert.equal(href.newTaskWithKeyword("保洁"), `#/tasks/new?keyword=${encodeURIComponent("保洁")}`);
+  assert.equal(
+    href.newTaskWithKeyword("保洁", "hourly"),
+    `#/tasks/new?employment=hourly&keyword=${encodeURIComponent("保洁")}`,
+  );
 });
 
 test("existing task routes still parse", () => {

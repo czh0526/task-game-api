@@ -6,7 +6,6 @@ import {
   FailedPreconditionError,
   ForbiddenError,
   IdempotencyConflictError,
-  InsufficientCreditsError,
   InvalidArgumentError,
   NotFoundError,
   TaskGameClient,
@@ -46,19 +45,19 @@ function captureFetch(status: number, body: unknown, calls: Captured[]) {
 const taskCreate = {
   title: "Translate release notes",
   description: "Translate the v0.1 notes from Chinese to English.",
-  payment: { mode: "one_shot" as const, amount: 500 },
-  acceptance: {
-    deadline: "2026-12-01T00:00:00Z",
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
+  keywords: ["translation", "release-notes"],
+  attributes: {
+    urgency: "within_week" as const,
+    recurrence: "one_time" as const,
+    employment: "part_time" as const,
+    executor_requirements: ["human"],
   },
-  assignee_policy: { type: "open" as const },
 };
 
 const task = {
   ...taskCreate,
   id: "tsk_1",
-  status: "draft" as const,
+  status: "open" as const,
   publisher_id: "usr_publisher",
   executor_ids: [] as string[],
   created_at: "2026-11-06T00:00:00.000000000Z",
@@ -233,10 +232,10 @@ describe("protocol calls", () => {
     const idem = createIdempotencyKey("example-excl");
     await client.createTask(taskCreate, { idempotencyKey: idem });
     await client.createTask(taskCreate, { idempotencyKey: idem });
-    await client.fundTask("tsk_1", { idempotencyKey: `fund-${idem}` });
-    await client.acceptTask("tsk_1", {});
-    await client.submitTask("tsk_1", { payload: { body: "translated" }, note: "done" });
-    await client.confirmTask("tsk_1", {});
+    await client.acceptTask("tsk_1", { idempotencyKey: `accept-${idem}` });
+    await client.completeTask("tsk_1", { idempotencyKey: `complete-${idem}` });
+    await client.confirmTask("tsk_1", { idempotencyKey: `confirm-${idem}` });
+    await client.cancelTask("tsk_1", { idempotencyKey: `cancel-${idem}` });
     await client.listTasks({ status: "open", limit: 20, cursor: "c 1" }, { idempotencyKey: "list-1" });
 
     assert.equal(calls[0]?.method, "POST");
@@ -246,12 +245,22 @@ describe("protocol calls", () => {
     assert.deepEqual(JSON.parse(calls[0]?.body ?? ""), taskCreate);
     assert.equal(calls[1]?.headers["Idempotency-Key"], idem);
     assert.equal(calls[1]?.body, calls[0]?.body);
-    assert.equal(calls[2]?.url, "http://127.0.0.1:8891/v1/tasks/tsk_1/fund");
-    assert.equal(calls[2]?.body, undefined);
-    assert.equal(calls[2]?.headers["Idempotency-Key"], `fund-${idem}`);
-    assert.equal(calls[3]?.body, "{}");
-    assert.deepEqual(JSON.parse(calls[4]?.body ?? ""), { payload: { body: "translated" }, note: "done" });
-    assert.equal(calls[5]?.body, "{}");
+
+    const lifecycle = [
+      ["accept", `accept-${idem}`],
+      ["complete", `complete-${idem}`],
+      ["confirm", `confirm-${idem}`],
+      ["cancel", `cancel-${idem}`],
+    ] as const;
+    for (const [index, [action, key]] of lifecycle.entries()) {
+      const call = calls[index + 2];
+      assert.equal(call?.method, "POST");
+      assert.equal(call?.url, `http://127.0.0.1:8891/v1/tasks/tsk_1/${action}`);
+      assert.equal(call?.body, undefined);
+      assert.equal(call?.headers["Content-Type"], undefined);
+      assert.equal(call?.headers["Idempotency-Key"], key);
+    }
+
     const listUrl = new URL(calls[6]?.url ?? "");
     assert.equal(listUrl.pathname, "/v1/tasks");
     assert.equal(listUrl.searchParams.get("status"), "open");
@@ -272,9 +281,8 @@ describe("protocol calls", () => {
       keyword: "design",
       urgency: "within_3_days",
       recurrence: "weekly",
+      employment: "hourly",
       executor_requirement: "human",
-      min_amount: 100,
-      max_amount: 900,
       latitude: 39.9042,
       longitude: 116.4074,
       radius_km: 50,
@@ -287,9 +295,8 @@ describe("protocol calls", () => {
     assert.equal(params.get("keyword"), "design");
     assert.equal(params.get("urgency"), "within_3_days");
     assert.equal(params.get("recurrence"), "weekly");
+    assert.equal(params.get("employment"), "hourly");
     assert.equal(params.get("executor_requirement"), "human");
-    assert.equal(params.get("min_amount"), "100");
-    assert.equal(params.get("max_amount"), "900");
     assert.equal(params.get("latitude"), "39.9042");
     assert.equal(params.get("longitude"), "116.4074");
     assert.equal(params.get("radius_km"), "50");
@@ -297,7 +304,24 @@ describe("protocol calls", () => {
     assert.equal(params.get("limit"), "30");
   });
 
-  it("sends confirm, dispute reason, webhook, chat, and message", async () => {
+  it("completes an active task with no request body", async () => {
+    const calls: Captured[] = [];
+    const client = new TaskGameClient({
+      baseUrl: "http://127.0.0.1:8891",
+      auth: apiKey("dev-publisher-key"),
+      fetch: captureFetch(200, { ...task, status: "in_review" }, calls),
+    });
+    const got = await client.completeTask("tsk/1", { idempotencyKey: "complete-1" });
+    assert.equal(got.status, "in_review");
+    assert.equal(calls[0]?.method, "POST");
+    assert.equal(calls[0]?.url, "http://127.0.0.1:8891/v1/tasks/tsk%2F1/complete");
+    assert.equal(calls[0]?.body, undefined);
+    assert.equal(calls[0]?.headers["Content-Type"], undefined);
+    assert.equal(calls[0]?.headers["Idempotency-Key"], "complete-1");
+    assert.equal(calls[0]?.headers["X-Api-Key"], "dev-publisher-key");
+  });
+
+  it("sends webhook, chat, and message", async () => {
     const calls: Captured[] = [];
     const client = new TaskGameClient({
       baseUrl: "http://127.0.0.1:8891/v1",
@@ -322,8 +346,6 @@ describe("protocol calls", () => {
         );
       },
     });
-    await client.confirmTask("tsk_1", {});
-    await client.disputeTask("tsk_1", { reason: "quality" });
     await client.createWebhook({
       url: "https://example.com/hooks",
       secret: "webhook-secret-16",
@@ -332,12 +354,10 @@ describe("protocol calls", () => {
     await client.createChat({ member_ids: ["usr_executor"] });
     await client.postMessage("cht_1", { type: "text", text: "hello" });
 
-    assert.deepEqual(JSON.parse(calls[0]?.body ?? ""), {});
-    assert.deepEqual(JSON.parse(calls[1]?.body ?? ""), { reason: "quality" });
-    assert.equal(calls[2]?.url, "http://127.0.0.1:8891/v1/webhooks");
-    assert.equal(calls[3]?.url, "http://127.0.0.1:8891/v1/chats");
-    assert.deepEqual(JSON.parse(calls[3]?.body ?? ""), { member_ids: ["usr_executor"] });
-    assert.equal(calls[4]?.url, "http://127.0.0.1:8891/v1/chats/cht_1/messages");
+    assert.equal(calls[0]?.url, "http://127.0.0.1:8891/v1/webhooks");
+    assert.equal(calls[1]?.url, "http://127.0.0.1:8891/v1/chats");
+    assert.deepEqual(JSON.parse(calls[1]?.body ?? ""), { member_ids: ["usr_executor"] });
+    assert.equal(calls[2]?.url, "http://127.0.0.1:8891/v1/chats/cht_1/messages");
   });
 
   it("posts a sticker message with emoji in text", async () => {
@@ -403,7 +423,6 @@ describe("typed errors", () => {
     { status: 404, code: "not_found", ctor: NotFoundError },
     { status: 409, code: "conflict", ctor: ConflictError },
     { status: 409, code: "failed_precondition", ctor: FailedPreconditionError },
-    { status: 409, code: "insufficient_credits", ctor: InsufficientCreditsError },
     { status: 409, code: "idempotency_conflict", ctor: IdempotencyConflictError },
     { status: 503, code: "unavailable", ctor: UnavailableError },
   ];
@@ -418,7 +437,7 @@ describe("typed errors", () => {
             jsonResponse(item.status, { code: item.code, message: `${item.code} happened` }),
           ),
       });
-      await assert.rejects(() => client.fundTask("tsk_1"), (error: unknown) => {
+      await assert.rejects(() => client.completeTask("tsk_1"), (error: unknown) => {
         assert.ok(error instanceof item.ctor);
         assert.ok(isTaskGameError(error));
         assert.equal(error.status, item.status);

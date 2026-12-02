@@ -347,8 +347,8 @@ code.mono, .mono { font-family: var(--mono); font-size: 0.86em; }
 .pill[data-status="open"] { background: var(--ok-bg); color: var(--ok); }
 .pill[data-status="active"] { background: #e5eef8; color: var(--info); }
 .pill[data-status="in_review"] { background: var(--warn-bg); color: var(--warn); }
-.pill[data-status="disputed"] { background: var(--bad-bg); color: var(--bad); }
 .pill[data-status="settled"] { background: #ece8f6; color: #3d3480; }
+.pill[data-status="cancelled"] { background: var(--bad-bg); color: var(--bad); }
 .pill.kind { background: transparent; border: 1px solid var(--line); }
 
 .home-hero {
@@ -499,8 +499,6 @@ code.mono, .mono { font-family: var(--mono); font-size: 0.86em; }
 
 .form, .form-grid { display: grid; gap: 12px; }
 .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.milestone-row { display: grid; grid-template-columns: 0.8fr 0.7fr minmax(0, 1.8fr) auto; gap: 8px; align-items: end; }
-.stage-submitted { background: var(--warn-bg); }
 .card h3 { margin: 16px 0 8px; font-size: 0.98rem; }
 .check-line {
   display: flex;
@@ -641,10 +639,6 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 .task-panel[open] > .panel-arrow { transform: rotate(180deg); }
 .panel-body { padding: 14px 16px 16px; border-top: 1px solid var(--line); }
 .table-scroll { overflow-x: auto; }
-.submission-list { display: grid; gap: 14px; }
-.submission-list li { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.submission-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.submission-status { margin-left: auto; font-size: 0.8rem; color: var(--ink-soft); }
 .json-block {
   max-height: 220px;
   margin: 6px 0 0;
@@ -799,54 +793,6 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
   padding: 6px 8px;
 }
 .sort-input { width: 6rem; }
-.friend-pick { margin-top: 8px; }
-.friend-pick summary { cursor: pointer; font-weight: 650; }
-.pick-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.pick-block { margin-top: 8px; }
-
-/* Already-designated executors shown above the invite picker in the action panel. */
-.invite-existing { display: grid; gap: 6px; width: 100%; }
-.invite-existing .field-label { font-weight: 650; }
-.invite-edit-trigger { justify-self: end; }
-.invite-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-
-/* Invite picker: selected users show as nickname chips, never raw ids. */
-.invite-picker { display: grid; gap: 8px; width: 100%; }
-.invite-picker .field-label { font-weight: 650; }
-.invite-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 24px; }
-.invite-chips .hint { margin: 0; }
-.invite-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg-raised);
-}
-.invite-chip-remove {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: var(--bg);
-  color: var(--ink-soft);
-  line-height: 1;
-  cursor: pointer;
-}
-.invite-chip-remove:hover { background: var(--bad-bg); color: var(--bad); }
-.invite-chip-remove:disabled { cursor: progress; opacity: 0.6; }
-.invite-manual-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.invite-manual-row input {
-  flex: 1;
-  min-width: 12rem;
-  padding: 6px 8px;
-  border: 1px solid #d9d0c2;
-  border-radius: 8px;
-  background: var(--bg-raised);
-  color: var(--ink);
-}
 
 .empty { color: var(--ink-soft); }
 .plain { padding-left: 1.1rem; }
@@ -1023,7 +969,7 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
 .portal-cat-task-title {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
-.portal-cat-task-pay { flex: none; color: var(--p-orange); font-weight: 650; font-size: 0.8rem; }
+.portal-cat-task-meta { flex: none; color: var(--p-muted); font-weight: 650; font-size: 0.8rem; }
 .portal-cat-empty { padding: 8px 0; color: var(--p-muted); font-size: 0.88rem; }
 
 /* recommended tasks: three fixed columns (urgent / newest / best paid) */
@@ -1458,7 +1404,7 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
   .topbar-health { display: none; }
   .topbar-account-name { max-width: 100px; }
   .main { padding: 20px 16px 48px; }
-  .form-grid, .resume-fact-row, .milestone-row, .facts, .chat-layout, .score-grid, .composer,
+  .form-grid, .resume-fact-row, .facts, .chat-layout, .score-grid, .composer,
   .task-layout, .task-hero {
     grid-template-columns: 1fr;
   }

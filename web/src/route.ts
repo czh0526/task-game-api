@@ -8,11 +8,10 @@ export type Route =
   | { name: "home" }
   | { name: "auth"; mode: AuthMode }
   | { name: "tasks"; employment?: TaskEmployment }
-  | { name: "new"; employment?: TaskEmployment }
+  | { name: "new"; employment?: TaskEmployment; keyword?: string }
   | { name: "task"; id: string }
   | { name: "scores" }
   | { name: "conversation"; id: string }
-  | { name: "invites" }
   | { name: "friends" }
   | { name: "settings" }
   | { name: "profile" }
@@ -29,10 +28,16 @@ export const href = {
   tasksByEmployment: (employment: TaskEmployment) => `#/tasks?employment=${encodeURIComponent(employment)}`,
   newTask: "#/tasks/new",
   newTaskWithEmployment: (employment: TaskEmployment) => `#/tasks/new?employment=${encodeURIComponent(employment)}`,
+  /** Publish link that preselects a category from the home page. */
+  newTaskWithKeyword: (keyword: string, employment?: TaskEmployment) => {
+    const params = new URLSearchParams();
+    if (employment) params.set("employment", employment);
+    params.set("keyword", keyword);
+    return `#/tasks/new?${params.toString()}`;
+  },
   task: (id: string) => `#/tasks/${encodeURIComponent(id)}`,
   scores: "#/scores",
   conversation: (id: string) => `#/chat/${encodeURIComponent(id)}`,
-  invites: "#/invites",
   friends: "#/friends",
   settings: "#/settings",
   profile: "#/profile",
@@ -52,7 +57,11 @@ export function parseRoute(hash: string): Route {
   if (head === "login") return { name: "auth", mode: authModeFromQuery(query) };
   if (head === "tasks" && parts[1] === "new") {
     const employment = parseEmployment(query?.get("employment"));
-    return employment ? { name: "new", employment } : { name: "new" };
+    const keyword = query?.get("keyword")?.trim() || undefined;
+    if (employment && keyword) return { name: "new", employment, keyword };
+    if (employment) return { name: "new", employment };
+    if (keyword) return { name: "new", keyword };
+    return { name: "new" };
   }
   if (head === "tasks" && parts[1]) return { name: "task", id: safeDecode(parts[1]) };
   if (head === "tasks") {
@@ -61,7 +70,6 @@ export function parseRoute(hash: string): Route {
   }
   if (head === "scores") return { name: "scores" };
   if (head === "chat" && parts[1]) return { name: "conversation", id: safeDecode(parts[1]) };
-  if (head === "invites") return { name: "invites" };
   if (head === "friends") return { name: "friends" };
   if (head === "settings") return { name: "settings" };
   if (head === "profile") return { name: "profile" };
@@ -84,7 +92,6 @@ export function isProtectedRoute(route: Route): boolean {
     route.name === "new" ||
     route.name === "scores" ||
     route.name === "conversation" ||
-    route.name === "invites" ||
     route.name === "friends" ||
     route.name === "settings" ||
     route.name === "profile"

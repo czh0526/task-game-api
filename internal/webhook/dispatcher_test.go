@@ -45,20 +45,17 @@ func TestDeliverSignsBody(t *testing.T) {
 	ctx := context.Background()
 	secret := "webhook-secret-16"
 	if _, err := eng.CreateWebhook(ctx, "usr_publisher", &types.CreateWebhookReq{
-		Url: srv.URL, Secret: secret, Events: []string{model.EventTaskFunded, model.EventEscrowHold},
+		Url: srv.URL, Secret: secret, Events: []string{model.EventTaskAccepted},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	created, err := eng.CreateTask(ctx, "usr_publisher", &types.CreateTaskReq{
 		Title: "Ship the notes", Description: "Write the release notes.",
-		Payment:        types.Payment{Mode: model.PayOneShot, Amount: 100},
-		Acceptance:     types.Acceptance{Deadline: clk.Add(24 * time.Hour).Format(time.RFC3339), Quality: "clear", ReviewHours: 72},
-		AssigneePolicy: types.AssigneePolicy{Type: model.PolicyOpen},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.FundTask(ctx, "usr_publisher", &types.FundTaskReq{TaskId: created.Id}); err != nil {
+	if _, err := eng.AcceptTask(ctx, "usr_executor", &types.AcceptTaskReq{TaskId: created.Id}); err != nil {
 		t.Fatal(err)
 	}
 	d := NewDispatcher(st, Config{Mode: "post", Timeout: 2 * time.Second, MaxAttempts: 3})

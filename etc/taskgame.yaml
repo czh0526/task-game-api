@@ -49,8 +49,6 @@ Auth:
       UserId: usr_publisher
     - Key: dev-executor-key
       UserId: usr_executor
-    - Key: dev-arbiter-key
-      UserId: usr_arbiter
 
 Store:
   Driver: mysql
@@ -70,26 +68,12 @@ Store:
     - "root:123456@tcp(127.0.0.1:3308)/taskgame?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=false"
     - "root:123456@tcp(127.0.0.1:3309)/taskgame?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=false"
 
-# Simulated credits. InitialBalance is granted the first time a user is seen.
-# ArbiterUserIds may POST /v1/tasks/{taskId}/arbitrate. They are not the publisher or the executor.
-# Dev arbiter: X-Api-Key dev-arbiter-key, or `make token USER_ID=usr_arbiter`.
-Escrow:
-  InitialBalance: 1000000
-  Currency: credits
-  ArbiterUserIds:
-    - usr_arbiter
-
 # log: record X-Signature and do not POST. post: deliver the queued body.
 Webhook:
   Mode: log
   Interval: 2s
   Timeout: 5s
   MaxAttempts: 3
-
-AutoSettle:
-  Enabled: true
-  Interval: 30s
-  OpenTimeout: 72h
 
 # Cross-process SSE signal bus. Every API process in one deployment must use
 # the same Redis Addr and Channel. Leave InstanceID empty: each process then
@@ -135,7 +119,7 @@ Scale:
   #   ReplicaDSN: "root:123456@tcp(127.0.0.1:3311)/taskgame_control?..."
   # Cross-domain saga reconciler (opt-in; requires Directory.Enabled for the log DB).
   # Enable it before physically splitting user and task domains so a crash
-  # between the balance deduction and escrow insert can be replayed/compensated.
+  # between writes to different domains can be replayed/compensated.
   # Compensation:
   #   Enabled: true
   #   Interval: 5s

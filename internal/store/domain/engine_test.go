@@ -40,13 +40,6 @@ func TestCoLocatedEngineFlows(t *testing.T) {
 	task, err := eng.CreateTask(taskCtx, a.UserID, &types.CreateTaskReq{
 		Title:       "Domain mode task",
 		Description: "created through the per-domain store",
-		Payment:     types.Payment{Mode: model.PayOneShot, Amount: 100},
-		Acceptance: types.Acceptance{
-			Deadline:    time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339),
-			Quality:     "done",
-			ReviewHours: 72,
-		},
-		AssigneePolicy: types.AssigneePolicy{Type: model.PolicyOpen},
 	})
 	if err != nil {
 		t.Fatalf("create task: %v", err)
