@@ -1,4 +1,4 @@
-import { isTaskGameError, submissionIdsFromConfirmError, type TaskKind, type TaskStatus } from "taskgame-client";
+import { isTaskGameError, type TaskStatus } from "taskgame-client";
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   draft: "草稿",
@@ -10,31 +10,10 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
   cancelled: "已取消",
 };
 
-export const KIND_LABEL: Record<TaskKind, string> = {
-  exclusive: "专属上门",
-  competitive: "多人应征",
-  collaborative: "协作上门",
-};
-
 export const ASSIGNEE_POLICY_LABEL: Record<string, string> = {
   specific: "指定服务者",
   criteria: "按条件接单",
   open: "开放接单",
-};
-
-export const ROLE_STATUS_LABEL: Record<string, string> = {
-  open: "空席",
-  filled: "已入席",
-  dropped: "已退出",
-  submitted: "已通知完成",
-  settled: "已拨付",
-  refunded: "已退回",
-  disputed: "争议中",
-};
-
-export const SETTLEMENT_MODE_LABEL: Record<string, string> = {
-  per_seat: "分别结算",
-  unified: "统一结算",
 };
 
 export const ENTRY_LABEL: Record<string, string> = {
@@ -61,6 +40,14 @@ export const RECURRENCE_LABEL: Record<string, string> = {
   daily: "每天",
   weekly: "每周",
   monthly: "每月",
+};
+
+export const EMPLOYMENT_LABEL: Record<string, string> = {
+  full_time: "全职",
+  part_time: "兼职",
+  hourly: "小时工",
+  piece_rate: "按件计费",
+  other: "其它",
 };
 
 // Common presets for executor requirements; the field itself is free-form.
@@ -120,14 +107,7 @@ export function formatError(error: unknown): string {
   return "请求失败";
 }
 
-export function confirmFailure(error: unknown): { text: string; submissionIds?: string[] } {
-  const submissionIds = submissionIdsFromConfirmError(error);
-  if (submissionIds) {
-    return {
-      text: "竞争任务有多份提交。确认需要 submission_id，任务保持 in_review，托管不动。下面按接口 message 的 created_at 顺序列出。",
-      submissionIds,
-    };
-  }
+export function confirmFailure(error: unknown): { text: string } {
   return { text: formatError(error) };
 }
 

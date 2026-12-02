@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { TaskKind } from "taskgame-client";
+import type { TaskEmployment } from "taskgame-client";
 
 /** Which panel of the auth screen is showing. The hash is the source of truth. */
 export type AuthMode = "login" | "register";
@@ -7,8 +7,8 @@ export type AuthMode = "login" | "register";
 export type Route =
   | { name: "home" }
   | { name: "auth"; mode: AuthMode }
-  | { name: "tasks"; kind?: TaskKind }
-  | { name: "new" }
+  | { name: "tasks"; employment?: TaskEmployment }
+  | { name: "new"; employment?: TaskEmployment }
   | { name: "task"; id: string }
   | { name: "scores" }
   | { name: "conversation"; id: string }
@@ -18,7 +18,7 @@ export type Route =
   | { name: "profile" }
   | { name: "worker"; id: string };
 
-const KINDS: TaskKind[] = ["exclusive", "competitive", "collaborative"];
+const EMPLOYMENTS: TaskEmployment[] = ["full_time", "part_time", "hourly", "piece_rate", "other"];
 
 export const href = {
   home: "#/home",
@@ -26,8 +26,9 @@ export const href = {
   /** Auth screen with the 注册 tab selected. `tab` is omitted for 登录. */
   register: "#/login?tab=register",
   tasks: "#/tasks",
-  tasksByKind: (kind: TaskKind) => `#/tasks?kind=${encodeURIComponent(kind)}`,
+  tasksByEmployment: (employment: TaskEmployment) => `#/tasks?employment=${encodeURIComponent(employment)}`,
   newTask: "#/tasks/new",
+  newTaskWithEmployment: (employment: TaskEmployment) => `#/tasks/new?employment=${encodeURIComponent(employment)}`,
   task: (id: string) => `#/tasks/${encodeURIComponent(id)}`,
   scores: "#/scores",
   conversation: (id: string) => `#/chat/${encodeURIComponent(id)}`,
@@ -49,9 +50,15 @@ export function parseRoute(hash: string): Route {
   if (!head) return { name: "home" };
   if (head === "home") return { name: "home" };
   if (head === "login") return { name: "auth", mode: authModeFromQuery(query) };
-  if (head === "tasks" && parts[1] === "new") return { name: "new" };
+  if (head === "tasks" && parts[1] === "new") {
+    const employment = parseEmployment(query?.get("employment"));
+    return employment ? { name: "new", employment } : { name: "new" };
+  }
   if (head === "tasks" && parts[1]) return { name: "task", id: safeDecode(parts[1]) };
-  if (head === "tasks") return { name: "tasks", kind: parseKind(query?.get("kind")) };
+  if (head === "tasks") {
+    const employment = parseEmployment(query?.get("employment"));
+    return employment ? { name: "tasks", employment } : { name: "tasks" };
+  }
   if (head === "scores") return { name: "scores" };
   if (head === "chat" && parts[1]) return { name: "conversation", id: safeDecode(parts[1]) };
   if (head === "invites") return { name: "invites" };
@@ -141,8 +148,8 @@ function safeNext(hash: string): string | null {
   return null;
 }
 
-function parseKind(value: string | null | undefined): TaskKind | undefined {
-  return KINDS.find((kind) => kind === value);
+function parseEmployment(value: string | null | undefined): TaskEmployment | undefined {
+  return EMPLOYMENTS.find((employment) => employment === value);
 }
 
 function safeDecode(value: string): string {

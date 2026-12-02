@@ -165,12 +165,6 @@ func (r *routingInviteRepo) ListByUser(ctx context.Context, userID, status strin
 	})
 }
 
-func (r *routingInviteRepo) DeleteByRole(ctx context.Context, taskID, roleID string) error {
-	return broadcast(r.s, func(c store.Store) error {
-		return c.Invites().DeleteByRole(ctx, taskID, roleID)
-	})
-}
-
 func (r *routingInviteRepo) DeleteByUser(ctx context.Context, taskID, userID string) error {
 	return broadcast(r.s, func(c store.Store) error {
 		return c.Invites().DeleteByUser(ctx, taskID, userID)

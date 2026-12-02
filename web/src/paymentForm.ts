@@ -22,7 +22,6 @@ export interface PaymentPayload {
   milestones?: MilestonePayload[];
 }
 
-export type TaskKindName = "exclusive" | "competitive" | "collaborative";
 export type PaymentModeName = "one_shot" | "milestone";
 
 export function parseAmount(value: string): number | null {
@@ -85,15 +84,13 @@ function utf8Bytes(value: string): number {
 }
 
 export function buildPayment(input: {
-  kind: TaskKindName;
   mode: PaymentModeName;
   amountText: string;
   milestones: MilestoneDraft[];
 }): PaymentPayload | string {
   const amount = parseAmount(input.amountText);
   if (amount === null || amount < 0) return "金额需要是非负整数";
-  // Collaborative tasks cannot be milestone. Drop any draft rows instead of sending them.
-  if (input.kind === "collaborative" || input.mode === "one_shot") {
+  if (input.mode === "one_shot") {
     return { mode: "one_shot", amount };
   }
   return buildMilestones(amount, input.milestones);

@@ -11,7 +11,6 @@ import {
 
 test("one_shot payment omits milestones", () => {
   const payment = buildPayment({
-    kind: "exclusive",
     mode: "one_shot",
     amountText: "500",
     milestones: [{ id: "m1", amount: "500", condition: "done" }],
@@ -20,19 +19,8 @@ test("one_shot payment omits milestones", () => {
   assert.equal("milestones" in payment, false);
 });
 
-test("collaborative create stays one_shot even if milestone drafts are present", () => {
-  const payment = buildPayment({
-    kind: "collaborative",
-    mode: "milestone",
-    amountText: "500",
-    milestones: [{ id: "bad id", amount: "", condition: "" }],
-  });
-  assert.deepEqual(payment, { mode: "one_shot", amount: 500 });
-});
-
 test("milestone payment is a valid split and does not send status", () => {
   const payment = buildPayment({
-    kind: "competitive",
     mode: "milestone",
     amountText: "500",
     milestones: [
@@ -55,7 +43,6 @@ test("milestone payment is a valid split and does not send status", () => {
 
 test("milestone validation catches the server rules before submit", () => {
   const base = {
-    kind: "exclusive",
     mode: "milestone",
     amountText: "500",
   };

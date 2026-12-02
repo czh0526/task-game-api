@@ -132,7 +132,7 @@ func TestFiltersAndClaim(t *testing.T) {
 	now := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
 	lat, lon := 39.9042, 116.4074
 	task := model.Task{
-		ID: "tsk_beijing", Kind: model.KindExclusive, Title: "Beijing task", Description: "notes",
+		ID: "tsk_beijing", Title: "Beijing task", Description: "notes",
 		Status: model.StatusOpen, PublisherID: "usr_publisher",
 		Keywords:   []string{"design"},
 		Attributes: model.TaskAttributes{Latitude: &lat, Longitude: &lon, Urgency: model.UrgencyWithin3Days},

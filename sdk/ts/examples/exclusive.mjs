@@ -1,4 +1,4 @@
-// Exclusive happy path against a running server. Same steps as scripts/smoke.sh
+// Single-task happy path against a running server. Same steps as scripts/smoke.sh
 // (create → idempotent replay → fund → accept → submit → confirm → settled,
 // then scores, webhook, and chat).
 //
@@ -22,7 +22,6 @@ const executor = publisher.withAuth(apiKey(process.env.EXE_KEY ?? "dev-executor-
 const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 /** @type {import("../dist/index.js").TaskCreate} */
 const body = {
-  kind: "exclusive",
   title: "Translate release notes",
   description: "Translate the v0.1 notes from Chinese to English.",
   payment: { mode: "one_shot", amount: 500 },

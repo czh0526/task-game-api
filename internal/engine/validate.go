@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"fmt"
 	"net/url"
 
 	"taskgame/internal/biz"
@@ -9,9 +8,6 @@ import (
 	"taskgame/internal/model"
 	"taskgame/internal/types"
 )
-
-// maxCollaborativeSeats is the cap on both role templates and materialized seats.
-const maxCollaborativeSeats = 20
 
 // maxKeywords bounds how many keywords a task can declare and how long each one is.
 const maxKeywords = 20
@@ -39,11 +35,6 @@ func (e *Engine) buildTask(publisherID string, req *types.CreateTaskReq) (model.
 	case model.PayOneShot, model.PayMilestone:
 	default:
 		return model.Task{}, biz.Invalid("payment.mode must be one_shot or milestone")
-	}
-	switch req.Kind {
-	case model.KindExclusive, model.KindCompetitive, model.KindCollaborative:
-	default:
-		return model.Task{}, biz.Invalid("kind must be exclusive, competitive, or collaborative")
 	}
 	deadline, err := model.ParseTime(trim(req.Acceptance.Deadline))
 	if err != nil {
@@ -90,44 +81,8 @@ func (e *Engine) buildTask(publisherID string, req *types.CreateTaskReq) (model.
 	if err != nil {
 		return model.Task{}, err
 	}
-	var competitive *model.Competitive
-	var collaborative *model.Collaborative
-	switch req.Kind {
-	case model.KindExclusive:
-		if req.Competitive != nil || req.Collaborative != nil {
-			return model.Task{}, biz.Invalid("exclusive tasks cannot include competitive or collaborative")
-		}
-	case model.KindCompetitive:
-		if req.Competitive == nil || req.Collaborative != nil {
-			return model.Task{}, biz.Invalid("competitive tasks require competitive and no collaborative block")
-		}
-		rule := req.Competitive.SettlementRule
-		if rule == "" {
-			rule = model.SettlementWinnerTakeAll
-		}
-		if rule != model.SettlementWinnerTakeAll {
-			return model.Task{}, biz.Invalid("competitive.settlement_rule must be winner_take_all")
-		}
-		if req.Competitive.Slots < 2 || req.Competitive.Slots > 100 {
-			return model.Task{}, biz.Invalid("competitive.slots must be between 2 and 100")
-		}
-		competitive = &model.Competitive{Slots: int(req.Competitive.Slots), SettlementRule: rule}
-	case model.KindCollaborative:
-		if req.Collaborative == nil || req.Competitive != nil {
-			return model.Task{}, biz.Invalid("collaborative tasks require collaborative and no competitive block")
-		}
-		if req.Payment.Mode != model.PayOneShot {
-			return model.Task{}, biz.Invalid("collaborative tasks require payment.mode one_shot")
-		}
-		block, err := cleanCollaborative(req.Collaborative)
-		if err != nil {
-			return model.Task{}, err
-		}
-		collaborative = block
-	}
 	now := e.now()
 	return model.Task{
-		Kind:           req.Kind,
 		Title:          title,
 		Description:    description,
 		Keywords:       keywords,
@@ -137,8 +92,6 @@ func (e *Engine) buildTask(publisherID string, req *types.CreateTaskReq) (model.
 		Payment:        model.Payment{Mode: req.Payment.Mode, Amount: req.Payment.Amount, Milestones: milestones, Conditions: conditions},
 		Acceptance:     model.Acceptance{Deadline: deadline, Quality: quality, Constraints: constraints, ReviewHours: hours, MaxRevisions: maxRev},
 		AssigneePolicy: policy,
-		Competitive:    competitive,
-		Collaborative:  collaborative,
 		ExecutorIDs:    []string{},
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -201,6 +154,13 @@ func cleanAttributes(in types.TaskAttributes) (model.TaskAttributes, error) {
 		return model.TaskAttributes{}, biz.Invalid("attributes.recurrence must be one_time, daily, weekly, or monthly")
 	}
 	out.Recurrence = recurrence
+	employment := trim(in.Employment)
+	switch employment {
+	case "", model.EmploymentFullTime, model.EmploymentPartTime, model.EmploymentHourly, model.EmploymentPieceRate, model.EmploymentOther:
+	default:
+		return model.TaskAttributes{}, biz.Invalid("attributes.employment must be full_time, part_time, hourly, piece_rate, or other")
+	}
+	out.Employment = employment
 	requirements, err := cleanStrings(in.ExecutorRequirements, maxKeywords, 64, "attributes.executor_requirements")
 	if err != nil {
 		return model.TaskAttributes{}, err
@@ -336,131 +296,6 @@ func cleanUserIDs(in []string) ([]string, error) {
 		out = append(out, s)
 	}
 	return dedupe(out), nil
-}
-
-// cleanCollaborative materializes role templates into seats.
-//
-// share_bps is the template total, not a per-seat figure. The numbers on the
-// templates must still sum to 10000. quantity defaults to 1 and does not
-// multiply share_bps. quantity 1 keeps the template id as the seat id, so a
-// flat roles[] payload is unchanged. quantity N becomes seats {id}_1 .. {id}_N.
-// Each seat receives floor(share_bps / quantity); the remainder is one extra
-// basis point on each of the last (share_bps mod quantity) seats.
-func cleanCollaborative(in *types.Collaborative) (*model.Collaborative, error) {
-	rule := in.OnDropout
-	if rule == "" {
-		rule = model.DropoutReplace
-	}
-	if rule != model.DropoutReplace {
-		return nil, biz.Invalid("collaborative.on_dropout must be replace")
-	}
-	mode := trim(in.SettlementMode)
-	if mode == "" {
-		mode = model.SettlementUnified
-	}
-	if mode != model.SettlementUnified && mode != model.SettlementPerSeat {
-		return nil, biz.Invalid("collaborative.settlement_mode must be per_seat or unified")
-	}
-	if len(in.Roles) == 0 || len(in.Roles) > maxCollaborativeSeats {
-		return nil, biz.Invalid("collaborative tasks require between 1 and 20 roles")
-	}
-	seenTemplate := map[string]struct{}{}
-	var sum int64
-	type template struct {
-		id, name string
-		qty      int
-		share    int64
-	}
-	templates := make([]template, 0, len(in.Roles))
-	for _, role := range in.Roles {
-		if !id.ValidRefID(role.Id) {
-			return nil, biz.Invalid("role id must match [A-Za-z0-9_-]{1,64}")
-		}
-		if _, ok := seenTemplate[role.Id]; ok {
-			return nil, biz.Invalid("role ids must be unique")
-		}
-		seenTemplate[role.Id] = struct{}{}
-		name := trim(role.Name)
-		if name == "" || len(name) > 80 {
-			return nil, biz.Invalid("role name is required")
-		}
-		qty, err := roleQuantity(role.Quantity)
-		if err != nil {
-			return nil, err
-		}
-		if role.ShareBps < 0 || role.ShareBps > 10000 {
-			return nil, biz.Invalid("share_bps must be between 0 and 10000")
-		}
-		if sum > 10000-role.ShareBps {
-			return nil, biz.Invalid("collaborative role share_bps must sum to 10000")
-		}
-		sum += role.ShareBps
-		if role.AssigneeUserId != nil && trim(*role.AssigneeUserId) != "" {
-			return nil, biz.Invalid("assignee_user_id is set when the seat is accepted")
-		}
-		if role.Status != "" && role.Status != model.RoleOpen {
-			return nil, biz.Invalid("role status is assigned by the server")
-		}
-		templates = append(templates, template{id: role.Id, name: name, qty: qty, share: role.ShareBps})
-	}
-	if sum != 10000 {
-		return nil, biz.Invalid("collaborative role share_bps must sum to 10000")
-	}
-	roles := make([]model.Role, 0)
-	seenSeat := map[string]struct{}{}
-	for _, tmpl := range templates {
-		parts := splitTemplateShare(tmpl.share, tmpl.qty)
-		for n, share := range parts {
-			seatID := tmpl.id
-			if tmpl.qty > 1 {
-				seatID = fmt.Sprintf("%s_%d", tmpl.id, n+1)
-			}
-			if !id.ValidRefID(seatID) {
-				return nil, biz.Invalid("role id is too long to expand into seat ids")
-			}
-			if _, ok := seenSeat[seatID]; ok {
-				return nil, biz.Invalid("expanded seat ids must be unique")
-			}
-			seenSeat[seatID] = struct{}{}
-			roles = append(roles, model.Role{
-				ID:         seatID,
-				Name:       tmpl.name,
-				ShareBps:   share,
-				TemplateID: tmpl.id,
-				Status:     model.RoleOpen,
-			})
-		}
-	}
-	if len(roles) == 0 || len(roles) > maxCollaborativeSeats {
-		return nil, biz.Invalid("collaborative tasks expand to at most 20 seats")
-	}
-	return &model.Collaborative{Roles: roles, OnDropout: rule, SettlementMode: mode}, nil
-}
-
-func roleQuantity(q *int64) (int, error) {
-	if q == nil {
-		return 1, nil
-	}
-	if *q < 1 || *q > maxCollaborativeSeats {
-		return 0, biz.Invalid("quantity must be between 1 and 20")
-	}
-	return int(*q), nil
-}
-
-// splitTemplateShare divides a template total across quantity seats.
-// The last (total mod quantity) seats each receive one extra basis point.
-func splitTemplateShare(total int64, quantity int) []int64 {
-	base := total / int64(quantity)
-	remainder := total % int64(quantity)
-	firstFlat := int64(quantity) - remainder
-	out := make([]int64, quantity)
-	for i := 0; i < quantity; i++ {
-		out[i] = base
-		if int64(i) >= firstFlat {
-			out[i] = base + 1
-		}
-	}
-	return out
 }
 
 func validateWebhookURL(raw string) error {

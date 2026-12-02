@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ListTasksQuery, Task, TaskKind } from "taskgame-client";
+import type { ListTasksQuery, Task } from "taskgame-client";
 import { isSignedIn } from "../client";
 import { useApp } from "../context";
 import {
@@ -12,40 +12,6 @@ import {
 } from "../format";
 import { href } from "../route";
 import { ErrorNote, Screen } from "../ui";
-
-const CATEGORIES: Array<{
-  kind: TaskKind;
-  short: string;
-  title: string;
-  en: string;
-  description: string;
-  hot: string[];
-}> = [
-  {
-    kind: "exclusive",
-    short: "专",
-    title: "专属上门",
-    en: "exclusive",
-    description: "一位服务者上门，做完由雇主确认，也可以按阶段交付。",
-    hot: ["保洁", "月嫂", "育儿", "做饭", "收纳", "陪护"],
-  },
-  {
-    kind: "competitive",
-    short: "选",
-    title: "多人应征",
-    en: "competitive",
-    description: "多位服务者同时应征，雇主选定一位，报酬结算给中选的人。",
-    hot: ["钟点工", "开荒", "收纳", "做饭", "陪护"],
-  },
-  {
-    kind: "collaborative",
-    short: "协",
-    title: "协作上门",
-    en: "collaborative",
-    description: "保洁、收纳、看护等席位一起做，可以分别结算，也可以到齐后统一结算。",
-    hot: ["保洁", "收纳", "看护", "做饭", "搬运"],
-  },
-];
 
 type Scope = "all" | "available";
 
@@ -341,7 +307,7 @@ export function Home() {
   };
 
   return (
-    <Screen title="家政需求" lede="不用登录也能看附近和最新的家政需求。按上门方式、关键字和服务要求找到合适的单。">
+    <Screen title="家政需求" lede="不用登录也能看附近和最新的家政需求。按关键字和服务要求找到合适的单。">
       <ErrorNote message={client ? error : clientError} />
 
       <div className="portal">
@@ -363,13 +329,9 @@ export function Home() {
           <span className="portal-nav-count">共 {stats.total} 项需求</span>
         </header>
 
-        {/* 2. 频道导航带：玩法频道用 URL 切到任务列表，首页是当前频道 */}
+        {/* 2. 频道导航带：首页是当前频道 */}
         <nav className="portal-nav" aria-label="任务频道">
           <a className="on" href={href.home}>首页</a>
-          {(["exclusive", "collaborative", "competitive"] as TaskKind[]).map((kind) => {
-            const category = CATEGORIES.find((item) => item.kind === kind);
-            return category ? <a key={kind} href={href.tasksByKind(kind)}>{category.title}</a> : null;
-          })}
           <span className="portal-nav-spacer" />
           <span className="portal-nav-count">共 {stats.total} 项需求</span>
         </nav>
@@ -548,16 +510,16 @@ export function Home() {
             <section className="portal-side-card">
               <h3>玩法说明</h3>
               <ul className="portal-guide">
-                {CATEGORIES.map((category) => (
-                  <li key={category.kind}><strong>{category.short} {category.title}</strong><br />{category.description}</li>
-                ))}
+                <li><strong>发布需求</strong><br />雇主填写任务说明、报酬和验收标准，注资后服务者即可接单。</li>
+                <li><strong>通知完成与结算</strong><br />服务者完成后通知雇主，雇主确认并拨付托管金额；也可以按阶段交付。</li>
+                <li><strong>协商与裁定</strong><br />双方有分歧时可以发起争议，提交协商方案或由裁定人处理。</li>
               </ul>
               <p className="portal-side-hint">托管与结算均为模拟积分，不涉及真实资金。</p>
             </section>
 
             <section className="portal-side-card portal-publish">
               <h3>想找家政服务？</h3>
-              <p className="portal-side-hint">登录后可以发布专属上门、多人应征或协作上门的需求，并写上地点、时限和服务要求。</p>
+              <p className="portal-side-hint">登录后可以发布家政需求，并写上地点、时限和服务要求。</p>
               <a className="portal-publish-btn" href={signedIn ? href.newTask : href.login}>{signedIn ? "立即发布" : "登录后发布"}</a>
             </section>
           </aside>
@@ -569,7 +531,6 @@ export function Home() {
 
 function isMine(task: Task, userId: string): boolean {
   if (task.publisher_id === userId) return true;
-  if ((task.executor_ids ?? []).includes(userId)) return true;
-  return (task.collaborative?.roles ?? []).some((role) => role.assignee_user_id === userId);
+  return (task.executor_ids ?? []).includes(userId);
 }
 

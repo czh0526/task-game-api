@@ -70,14 +70,14 @@ func (e *Engine) SetAssignees(ctx context.Context, userID string, req *types.Set
 			}
 			// Invite the newly designated users.
 			if len(added) > 0 {
-				if err := e.addInvites(ctx, r, t, added, ""); err != nil {
+				if err := e.addInvites(ctx, r, t, added); err != nil {
 					return nil, err
 				}
 			}
 			// Re-invite anyone still on the list who had declined. addInvites
-			// upserts, which flips a declined invite back to pending and emits
-			// task.invited again — the publisher's way to re-invite without a
-			// separate invite entry point on specific tasks.
+			// upserts, which flips a declined invite back to pending — the
+			// publisher's way to re-invite without a separate invite entry
+			// point on specific tasks.
 			var reinvited []string
 			for _, uid := range next {
 				inv, err := r.Invites().Find(ctx, t.ID, uid)
@@ -92,7 +92,7 @@ func (e *Engine) SetAssignees(ctx context.Context, userID string, req *types.Set
 				}
 			}
 			if len(reinvited) > 0 {
-				if err := e.addInvites(ctx, r, t, reinvited, ""); err != nil {
+				if err := e.addInvites(ctx, r, t, reinvited); err != nil {
 					return nil, err
 				}
 			}

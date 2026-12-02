@@ -127,11 +127,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/start",
-					Handler: task.StartTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
 					Path:    "/tasks/:taskId/confirm",
 					Handler: task.ConfirmTaskHandler(serverCtx),
 				},
@@ -139,11 +134,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/tasks/:taskId/dispute",
 					Handler: task.DisputeTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/dropout",
-					Handler: task.DropoutTaskHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -164,11 +154,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPut,
 					Path:    "/tasks/:taskId/assignees",
 					Handler: task.SetAssigneesHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/tasks/:taskId/seats/:roleId/remove",
-					Handler: task.RemoveSeatHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

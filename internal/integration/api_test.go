@@ -117,7 +117,6 @@ AutoSettle:
 
 	deadline := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	createBody := map[string]any{
-		"kind":        "exclusive",
 		"title":       "Translate release notes",
 		"description": "Translate the v0.1 notes from Chinese to English.",
 		"keywords":    []string{"translation", "docs", "docs"},
@@ -396,7 +395,6 @@ func exercisePasswordAuth(t *testing.T, base, secret string) {
 
 	deadline := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks", pub.AccessToken, map[string]any{
-		"kind":            "exclusive",
 		"title":           "Password account task",
 		"description":     "Created with a register JWT.",
 		"payment":         map[string]any{"mode": "one_shot", "amount": 500},

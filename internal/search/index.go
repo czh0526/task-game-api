@@ -27,7 +27,6 @@ type TaskDoc struct {
 	Description string
 	Keywords    []string
 	Category    string
-	Kind        string
 	Status      string
 	CreatedAt   string
 }

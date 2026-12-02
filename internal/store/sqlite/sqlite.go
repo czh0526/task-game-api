@@ -121,32 +121,22 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if err := addColumns(ctx, db, "tasks", map[string]string{
-		"keywords":               "TEXT NOT NULL DEFAULT '[]'",
-		"attributes":             "TEXT NOT NULL DEFAULT '{}'",
-		"cancel_reason":          "TEXT NOT NULL DEFAULT ''",
-		"cancel_code":            "TEXT NOT NULL DEFAULT ''",
-		"cancelled_at":           "TEXT",
-		"chat_id":                "TEXT NOT NULL DEFAULT ''",
-		"funded_at":              "TEXT",
-		"start_deadline":         "TEXT",
-		"winner_select_deadline": "TEXT",
-		"dispute_role_id":        "TEXT NOT NULL DEFAULT ''",
-		"resolve_json":           "TEXT NOT NULL DEFAULT ''",
-		"max_revisions":          "INTEGER NOT NULL DEFAULT 3",
+		"keywords":       "TEXT NOT NULL DEFAULT '[]'",
+		"attributes":     "TEXT NOT NULL DEFAULT '{}'",
+		"cancel_reason":  "TEXT NOT NULL DEFAULT ''",
+		"cancel_code":    "TEXT NOT NULL DEFAULT ''",
+		"cancelled_at":   "TEXT",
+		"chat_id":        "TEXT NOT NULL DEFAULT ''",
+		"funded_at":      "TEXT",
+		"start_deadline": "TEXT",
+		"resolve_json":   "TEXT NOT NULL DEFAULT ''",
+		"max_revisions":  "INTEGER NOT NULL DEFAULT 3",
 	}); err != nil {
 		return err
 	}
 	if err := addColumns(ctx, db, "submissions", map[string]string{
-		"role_id":     "TEXT NOT NULL DEFAULT ''",
 		"status":      "TEXT NOT NULL DEFAULT 'current'",
 		"payload_ref": "TEXT NOT NULL DEFAULT ''",
-	}); err != nil {
-		return err
-	}
-	// Collaborative invitations bind to a materialized seat. Older databases
-	// get the column on startup and keep their task-level invites (empty role).
-	if err := addColumns(ctx, db, "invites", map[string]string{
-		"role_id": "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}

@@ -23,21 +23,21 @@ const (
 	abilityOnSettle     int64 = 10
 	integrityOnSettle   int64 = 1
 	scoreReasonSettle         = "task_settled"
-	scoreReasonDropout        = "collaborative_dropout"
+	scoreReasonCancel         = "task_cancelled"
 	defaultReviewHours        = 72
 	defaultMaxRevisions       = 3
 	maxReviewHours            = 24 * 90
 	maxMoney            int64 = 900_000_000_000_000
 	scoreRecentLimit          = 20
+	// Submission statuses persisted in the submissions table.
+	submissionStatusCurrent    = "current"
+	submissionStatusSuperseded = "superseded"
 )
 
-// TimeoutConfig is how long money can sit in each unfinished state.
-// Zero values mean 72 hours, matching the review window.
+// TimeoutConfig is how long money can sit in the recruiting state.
+// A zero value means 72 hours, matching the review window.
 type TimeoutConfig struct {
-	OpenTimeout       time.Duration
-	StartTimeout      time.Duration
-	SeatTimeout       time.Duration
-	WinnerSelectHours int
+	OpenTimeout time.Duration
 }
 
 // errAutoDeferred means the 72h hook will not guess an outcome.
@@ -91,7 +91,7 @@ type TaskChangeRecorder interface {
 // Option configures an Engine.
 type Option func(*Engine)
 
-// WithTimeouts sets recruiting, start, seat, and winner-select limits.
+// WithTimeouts sets the recruiting limit.
 func WithTimeouts(cfg TimeoutConfig) Option {
 	return func(e *Engine) {
 		e.timeouts = cfg
@@ -149,7 +149,7 @@ func (e *Engine) recordTaskDTO(ctx context.Context, t *types.Task) {
 	doc := search.TaskDoc{
 		ID: t.Id, Title: t.Title, Description: t.Description,
 		Keywords: append([]string{}, t.Keywords...),
-		Kind:     t.Kind, Status: t.Status, CreatedAt: t.CreatedAt,
+		Status:   t.Status, CreatedAt: t.CreatedAt,
 	}
 	_ = e.cdc.RecordTask(ctx, doc)
 }
@@ -164,17 +164,6 @@ func (e *Engine) IsArbiter(userID string) bool {
 }
 
 func (e *Engine) openTimeout() time.Duration { return positiveOr(e.timeouts.OpenTimeout, 72*time.Hour) }
-func (e *Engine) startTimeout() time.Duration {
-	return positiveOr(e.timeouts.StartTimeout, 72*time.Hour)
-}
-func (e *Engine) seatTimeout() time.Duration { return positiveOr(e.timeouts.SeatTimeout, 72*time.Hour) }
-
-func (e *Engine) winnerSelectHours() int {
-	if e.timeouts.WinnerSelectHours <= 0 {
-		return defaultReviewHours
-	}
-	return e.timeouts.WinnerSelectHours
-}
 
 func positiveOr(d, fallback time.Duration) time.Duration {
 	if d <= 0 {
@@ -341,10 +330,7 @@ func (e *Engine) recordScore(ctx context.Context, r store.Repos, userID, taskID,
 }
 
 // AutoSettleDue confirms in_review tasks whose review_deadline has passed,
-// then runs recruiting, start, seat, and winner-select timeouts.
-// Competitive tasks with more than one current submission are not paid here:
-// winner_take_all will not guess a winner. A later winner_select_deadline
-// refunds that pool if the publisher still has not chosen.
+// then runs the recruiting and idle-executor timeouts.
 func (e *Engine) AutoSettleDue(ctx context.Context) (int, error) {
 	n := 0
 	var skip []string
@@ -376,7 +362,7 @@ func (e *Engine) AutoSettleDue(ctx context.Context) (int, error) {
 				skip = append(skip, taskID)
 			}
 			if _, loaded := e.deferred.LoadOrStore(taskID, true); !loaded {
-				logx.Infof("auto-settle deferred %s: left in review (winner_take_all will not guess a winner)", taskID)
+				logx.Infof("auto-settle deferred %s: left in review", taskID)
 			}
 		default:
 			logx.Errorf("auto-settle %s: %v", taskID, err)

@@ -1,9 +1,13 @@
 package engine
 
 import (
-	"fmt"
+	"context"
+	"time"
 
+	"taskgame/internal/biz"
+	"taskgame/internal/id"
 	"taskgame/internal/model"
+	"taskgame/internal/store"
 )
 
 // payout is one executor's share of a release.
@@ -12,71 +16,42 @@ type payout struct {
 	Amount int64
 }
 
-// seatPayoutAmount is one seat's share of the original pool, using the same
-// rounding as splitBps over every seat. Dust goes to the largest share, so
-// paying or refunding seats one by one still sums to the pool.
-func seatPayoutAmount(pool int64, roles []model.Role, seatID string) (int64, error) {
-	if len(roles) == 0 {
-		return 0, fmt.Errorf("no seats")
+// creditEscrow credits a user and records the matching escrow entry.
+func (e *Engine) creditEscrow(ctx context.Context, r store.Repos, acc *model.EscrowAccount, toUser string, amount int64, entryType string, now time.Time) (model.EscrowEntry, error) {
+	if amount <= 0 {
+		return model.EscrowEntry{}, nil
 	}
-	synthetic := make([]model.Role, len(roles))
-	for i, role := range roles {
-		synthetic[i] = role
-		if synthetic[i].AssigneeUserID == "" {
-			synthetic[i].AssigneeUserID = "seat:" + role.ID
-		}
+	if _, err := r.Users().Ensure(ctx, toUser, now); err != nil {
+		return model.EscrowEntry{}, err
 	}
-	pays, refund, err := splitBps(pool, synthetic)
-	if err != nil {
-		return 0, err
+	if err := r.Users().AddBalance(ctx, toUser, amount); err != nil {
+		return model.EscrowEntry{}, err
 	}
-	if refund != 0 {
-		return 0, fmt.Errorf("seat split refund %d", refund)
+	ent := model.EscrowEntry{
+		ID: id.New("ent_"), EscrowID: acc.ID, Type: entryType,
+		Amount: amount, ToUserID: toUser, CreatedAt: now,
 	}
-	for i, role := range roles {
-		if role.ID == seatID {
-			return pays[i].Amount, nil
-		}
+	if err := r.Escrow().InsertEntry(ctx, ent); err != nil {
+		return model.EscrowEntry{}, err
 	}
-	return 0, fmt.Errorf("unknown seat %s", seatID)
+	acc.Held -= amount
+	return ent, nil
 }
 
-// splitBps divides pool by role share_bps (parts of 10000 of the pool).
-// Dropped or open seats are not passed in. Their portion is returned as refund.
-// Integer dust goes to the filled seat with the largest share.
-func splitBps(pool int64, filled []model.Role) ([]payout, int64, error) {
-	if pool < 0 {
-		return nil, 0, fmt.Errorf("negative pool")
+// unfreeze releases a frozen escrow amount without moving it to a user yet.
+func (e *Engine) unfreeze(ctx context.Context, r store.Repos, acc *model.EscrowAccount, amount int64, now time.Time) (model.EscrowEntry, error) {
+	if amount <= 0 {
+		return model.EscrowEntry{}, nil
 	}
-	if len(filled) == 0 {
-		return nil, pool, nil
+	if acc.Frozen < amount {
+		return model.EscrowEntry{}, biz.Conflict("frozen amount is below the unfreeze")
 	}
-	var active int64
-	maxI := 0
-	for i, role := range filled {
-		if role.ShareBps < 0 {
-			return nil, 0, fmt.Errorf("negative share")
-		}
-		active += role.ShareBps
-		if role.ShareBps > filled[maxI].ShareBps {
-			maxI = i
-		}
+	ent := model.EscrowEntry{
+		ID: id.New("ent_"), EscrowID: acc.ID, Type: model.EscrowUnfreeze, Amount: amount, CreatedAt: now,
 	}
-	if active > 10000 {
-		return nil, 0, fmt.Errorf("share_bps exceed 10000")
+	if err := r.Escrow().InsertEntry(ctx, ent); err != nil {
+		return model.EscrowEntry{}, err
 	}
-	pays := make([]payout, len(filled))
-	var floorSum int64
-	for i, role := range filled {
-		amt := pool * role.ShareBps / 10000
-		pays[i] = payout{UserID: role.AssigneeUserID, Amount: amt}
-		floorSum += amt
-	}
-	refund := pool * (10000 - active) / 10000
-	rounding := pool - floorSum - refund
-	if rounding < 0 {
-		return nil, 0, fmt.Errorf("split rounding %d", rounding)
-	}
-	pays[maxI].Amount += rounding
-	return pays, refund, nil
+	acc.Frozen -= amount
+	return ent, nil
 }

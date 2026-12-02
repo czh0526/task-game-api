@@ -38,7 +38,6 @@ func TestCoLocatedEngineFlows(t *testing.T) {
 
 	taskCtx := withRequest(ctx, "POST", "/v1/tasks", a.UserID)
 	task, err := eng.CreateTask(taskCtx, a.UserID, &types.CreateTaskReq{
-		Kind:        model.KindExclusive,
 		Title:       "Domain mode task",
 		Description: "created through the per-domain store",
 		Payment:     types.Payment{Mode: model.PayOneShot, Amount: 100},

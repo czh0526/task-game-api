@@ -13,7 +13,7 @@ type (
 	}
 	ListTasksReq {
 		Status         string `form:"status,optional,options=draft|open|active|in_review|disputed|settled|cancelled"`
-		Kind           string `form:"kind,optional,options=exclusive|competitive|collaborative"`
+		Employment     string `form:"employment,optional,options=full_time|part_time|hourly|piece_rate|other"`
 		Limit          int64  `form:"limit,optional"`
 		Cursor         string `form:"cursor,optional"`
 		Assignable     string `form:"assignable,optional"`
@@ -47,34 +47,13 @@ type (
 		UserIds    []string `json:"user_ids,optional,omitempty"`
 		MinAbility *int64   `json:"min_ability,optional,omitempty"`
 	}
-	Competitive {
-		Slots          int64  `json:"slots"`
-		SettlementRule string `json:"settlement_rule,optional,options=winner_take_all"`
-	}
-	CollaborativeRole {
-		Id             string  `json:"id"`
-		Name           string  `json:"name"`
-		Quantity       *int64  `json:"quantity,optional,omitempty"`
-		ShareBps       int64   `json:"share_bps"`
-		TemplateId     string  `json:"template_id,optional,omitempty"`
-		AssigneeUserId *string `json:"assignee_user_id,optional"`
-		Status         string  `json:"status,optional,options=open|filled|dropped|submitted|settled|refunded"`
-	}
-	Collaborative {
-		Roles          []CollaborativeRole `json:"roles"`
-		OnDropout      string              `json:"on_dropout,optional,options=replace"`
-		SettlementMode string              `json:"settlement_mode,optional,options=per_seat|unified"`
-	}
 	CreateTaskReq {
 		IdempotencyKey string         `header:"Idempotency-Key,optional" json:"-"`
-		Kind           string         `json:"kind,options=exclusive|competitive|collaborative"`
 		Title          string         `json:"title"`
 		Description    string         `json:"description"`
 		Payment        Payment        `json:"payment"`
 		Acceptance     Acceptance     `json:"acceptance"`
 		AssigneePolicy AssigneePolicy `json:"assignee_policy"`
-		Competitive    *Competitive   `json:"competitive,optional,omitempty"`
-		Collaborative  *Collaborative `json:"collaborative,optional,omitempty"`
 	}
 	EscrowEntry {
 		Id        string `json:"id"`
@@ -90,23 +69,19 @@ type (
 		Entries  []EscrowEntry `json:"entries"`
 	}
 	Task {
-		Kind                string         `json:"kind"`
-		Title               string         `json:"title"`
-		Description         string         `json:"description"`
-		Payment             Payment        `json:"payment"`
-		Acceptance          Acceptance     `json:"acceptance"`
-		AssigneePolicy      AssigneePolicy `json:"assignee_policy"`
-		Competitive         *Competitive   `json:"competitive,optional,omitempty"`
-		Collaborative       *Collaborative `json:"collaborative,optional,omitempty"`
-		Id                  string         `json:"id"`
-		Status              string         `json:"status"`
-		PublisherId         string         `json:"publisher_id"`
-		ExecutorIds         []string       `json:"executor_ids"`
-		WinningSubmissionId *string        `json:"winning_submission_id,optional"`
-		ReviewDeadline      *string        `json:"review_deadline,optional"`
-		Escrow              *EscrowAccount `json:"escrow,optional,omitempty"`
-		CreatedAt           string         `json:"created_at"`
-		UpdatedAt           string         `json:"updated_at"`
+		Title          string         `json:"title"`
+		Description    string         `json:"description"`
+		Payment        Payment        `json:"payment"`
+		Acceptance     Acceptance     `json:"acceptance"`
+		AssigneePolicy AssigneePolicy `json:"assignee_policy"`
+		Id             string         `json:"id"`
+		Status         string         `json:"status"`
+		PublisherId    string         `json:"publisher_id"`
+		ExecutorIds    []string       `json:"executor_ids"`
+		ReviewDeadline *string        `json:"review_deadline,optional"`
+		Escrow         *EscrowAccount `json:"escrow,optional,omitempty"`
+		CreatedAt      string         `json:"created_at"`
+		UpdatedAt      string         `json:"updated_at"`
 	}
 	GetTaskReq {
 		TaskId string `path:"taskId" json:"-"`
@@ -118,7 +93,6 @@ type (
 	AcceptTaskReq {
 		TaskId         string `path:"taskId" json:"-"`
 		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-		RoleId         string `json:"role_id,optional"`
 	}
 	SubmitTaskReq {
 		TaskId         string                 `path:"taskId" json:"-"`
@@ -130,19 +104,12 @@ type (
 	ConfirmTaskReq {
 		TaskId         string `path:"taskId" json:"-"`
 		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-		SubmissionId   string `json:"submission_id,optional"`
 		MilestoneId    string `json:"milestone_id,optional"`
-		RoleId         string `json:"role_id,optional"`
-	}
-	StartTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 	}
 	DisputeTaskReq {
 		TaskId         string `path:"taskId" json:"-"`
 		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 		Reason         string `json:"reason"`
-		RoleId         string `json:"role_id,optional"`
 	}
 	CancelTaskReq {
 		TaskId         string `path:"taskId" json:"-"`
@@ -153,35 +120,23 @@ type (
 		TaskId         string `path:"taskId" json:"-"`
 		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 		Reason         string `json:"reason"`
-		RoleId         string `json:"role_id,optional"`
-		SubmissionId   string `json:"submission_id,optional"`
 	}
 	ResolveTaskReq {
 		TaskId         string `path:"taskId" json:"-"`
 		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 		Outcome        string `json:"outcome"`
 		Reason         string `json:"reason,optional"`
-		RoleId         string `json:"role_id,optional"`
-		SubmissionId   string `json:"submission_id,optional"`
 	}
 	ArbitrateTaskReq {
 		TaskId         string `path:"taskId" json:"-"`
 		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 		Outcome        string `json:"outcome"`
 		Reason         string `json:"reason"`
-		RoleId         string `json:"role_id,optional"`
-		SubmissionId   string `json:"submission_id,optional"`
 	}
 	InviteUsersReq {
 		TaskId         string   `path:"taskId" json:"-"`
 		IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
 		UserIds        []string `json:"user_ids"`
-		RoleId         string   `json:"role_id,optional"`
-	}
-	RemoveSeatReq {
-		TaskId         string `path:"taskId" json:"-"`
-		RoleId         string `path:"roleId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 	}
 	SetAssigneesReq {
 		TaskId         string   `path:"taskId" json:"-"`
@@ -208,10 +163,6 @@ type (
 		ChatId string `path:"chatId" json:"-"`
 		Limit  int64  `form:"limit,optional"`
 		Cursor string `form:"cursor,optional"`
-	}
-	DropoutTaskReq {
-		TaskId         string `path:"taskId" json:"-"`
-		IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 	}
 	CreateWebhookReq {
 		IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
@@ -609,9 +560,6 @@ service taskgame {
 	@handler acceptTask
 	post /tasks/:taskId/accept (AcceptTaskReq) returns (Task)
 
-	@handler startTask
-	post /tasks/:taskId/start (StartTaskReq) returns (Task)
-
 	@handler submitTask
 	post /tasks/:taskId/submit (SubmitTaskReq) returns (Task)
 
@@ -641,12 +589,6 @@ service taskgame {
 
 	@handler setAssignees
 	put /tasks/:taskId/assignees (SetAssigneesReq) returns (Task)
-
-	@handler removeSeat
-	post /tasks/:taskId/seats/:roleId/remove (RemoveSeatReq) returns (Task)
-
-	@handler dropoutTask
-	post /tasks/:taskId/dropout (DropoutTaskReq) returns (Task)
 }
 
 @server (

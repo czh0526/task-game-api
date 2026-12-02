@@ -55,7 +55,7 @@ func TestDispatcherResolvesBodyRef(t *testing.T) {
 		t.Fatal(err)
 	}
 	created, err := eng.CreateTask(ctx, "usr_publisher", &types.CreateTaskReq{
-		Kind: model.KindExclusive, Title: "Ship it", Description: "Write notes.",
+		Title: "Ship it", Description: "Write notes.",
 		Payment:        types.Payment{Mode: model.PayOneShot, Amount: 100},
 		Acceptance:     types.Acceptance{Deadline: clk.Add(24 * time.Hour).Format(time.RFC3339), Quality: "clear", ReviewHours: 72},
 		AssigneePolicy: types.AssigneePolicy{Type: model.PolicyOpen},

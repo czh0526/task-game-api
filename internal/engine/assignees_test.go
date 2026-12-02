@@ -12,7 +12,7 @@ import (
 	"taskgame/internal/types"
 )
 
-// newSpecificTask creates a funded open exclusive task with two designated
+// newSpecificTask creates a funded open task with two designated
 // executors and their pending invites.
 func newSpecificTask(t *testing.T) (*Engine, store.Store, string) {
 	t.Helper()

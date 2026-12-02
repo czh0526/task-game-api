@@ -1,7 +1,6 @@
 import { apiKey, authHeaders, bearer, type Auth, type BearerToken } from "./auth.js";
 import { TaskGameError, taskGameErrorFromResponse } from "./errors.js";
 import type {
-  AcceptTaskBody,
   AvatarSummary,
   AvatarUpload,
   CancelTaskBody,
@@ -222,28 +221,13 @@ export class TaskGameClient {
     );
   }
 
-  /**
-   * `POST /v1/tasks/{taskId}/start`
-   * Publisher only. Unified collaborative tasks move open → active once every seat is filled.
-   */
-  startTask(taskId: string, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/start`,
-      options,
-      undefined,
-      false,
-      "header",
-    );
-  }
-
   /** `POST /v1/tasks/{taskId}/accept` */
-  acceptTask(taskId: string, body?: AcceptTaskBody, options?: CallOptions): Promise<Task> {
+  acceptTask(taskId: string, options?: CallOptions): Promise<Task> {
     return this.send(
       "POST",
       `${this.apiBase}/tasks/${segment(taskId, "taskId")}/accept`,
       options,
-      body ?? {},
+      {},
       true,
       "header",
     );
@@ -384,30 +368,6 @@ export class TaskGameClient {
       `${this.apiBase}/tasks/${segment(taskId, "taskId")}/dispute`,
       options,
       body,
-      true,
-      "header",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/dropout` */
-  dropoutTask(taskId: string, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/dropout`,
-      options,
-      {},
-      true,
-      "header",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/seats/{roleId}/remove` */
-  removeSeat(taskId: string, roleId: string, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/seats/${segment(roleId, "roleId")}/remove`,
-      options,
-      {},
       true,
       "header",
     );
@@ -900,10 +860,10 @@ function listQuery(query: ListTasksQuery | undefined): string {
   const params = new URLSearchParams();
   if (query.q !== undefined) params.set("q", query.q);
   if (query.status !== undefined) params.set("status", query.status);
-  if (query.kind !== undefined) params.set("kind", query.kind);
   if (query.keyword !== undefined) params.set("keyword", query.keyword);
   if (query.urgency !== undefined) params.set("urgency", query.urgency);
   if (query.recurrence !== undefined) params.set("recurrence", query.recurrence);
+  if (query.employment !== undefined) params.set("employment", query.employment);
   if (query.executor_requirement !== undefined) params.set("executor_requirement", query.executor_requirement);
   if (query.min_amount !== undefined) params.set("min_amount", String(query.min_amount));
   if (query.max_amount !== undefined) params.set("max_amount", String(query.max_amount));

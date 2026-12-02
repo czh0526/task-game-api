@@ -126,7 +126,6 @@ func TestThreeCellsHaveIdenticalSchemas(t *testing.T) {
 
 func taskReq() *types.CreateTaskReq {
 	return &types.CreateTaskReq{
-		Kind:        model.KindExclusive,
 		Title:       "Split me across cells",
 		Description: "A task used to prove horizontal distribution.",
 		Payment:     types.Payment{Mode: model.PayOneShot, Amount: 100},

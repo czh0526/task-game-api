@@ -117,10 +117,10 @@ func taskFilterFromReq(req *types.ListTasksReq) (model.TaskFilter, error) {
 	f := model.TaskFilter{
 		Q:                   trim(req.Q),
 		Status:              trim(req.Status),
-		Kind:                trim(req.Kind),
 		Keyword:             trim(req.Keyword),
 		Urgency:             trim(req.Urgency),
 		Recurrence:          trim(req.Recurrence),
+		Employment:          trim(req.Employment),
 		ExecutorRequirement: trim(req.ExecutorRequirement),
 		MinAmount:           req.MinAmount,
 		MaxAmount:           req.MaxAmount,

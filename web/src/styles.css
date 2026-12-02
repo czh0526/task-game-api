@@ -97,6 +97,49 @@ code.mono, .mono { font-family: var(--mono); font-size: 0.86em; }
 .topbar-nav a:hover { color: var(--p-orange); text-decoration: none; background: var(--p-soft); }
 .topbar-nav a.on { color: var(--p-orange); font-weight: 650; border-bottom-color: var(--p-orange); }
 
+/* Two-level top navigation: the parent opens a dropdown on hover or click. */
+.topbar-nav-group { position: relative; display: flex; align-items: stretch; }
+.topbar-nav a.topbar-nav-parent { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.topbar-nav-caret { font-size: 0.7rem; line-height: 1; transition: transform 0.15s ease; }
+.topbar-nav-group.open > a .topbar-nav-caret { transform: rotate(180deg); }
+.topbar-subnav {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 950;
+  min-width: 148px;
+  display: none;
+  flex-direction: column;
+  padding: 6px 0;
+  background: #fff;
+  border: 1px solid var(--p-line);
+  border-top: 2px solid var(--p-orange);
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 10px 24px rgba(29, 26, 22, 0.14);
+}
+.topbar-nav-group.open .topbar-subnav { display: flex; }
+.topbar-nav .topbar-subnav a {
+  display: block;
+  padding: 9px 16px;
+  border-bottom: 0;
+  font-size: 0.9rem;
+  color: var(--p-ink);
+  white-space: nowrap;
+}
+.topbar-nav .topbar-subnav a:hover { background: transparent; color: var(--p-orange); }
+.topbar-nav .topbar-subnav a.on { background: transparent; color: var(--p-orange); font-weight: 650; }
+/* Menus with many items (e.g. 发需求) render as simple rows of 3, separated by |. */
+.topbar-nav-group.open .topbar-subnav-rows { display: flex; flex-direction: column; width: max-content; max-width: 80vw; padding: 6px 10px; }
+.topbar-subnav-row { display: flex; align-items: center; white-space: nowrap; padding: 2px 0; color: var(--p-ink); }
+.topbar-nav .topbar-subnav-row a { padding: 4px 6px; border-radius: 3px; color: inherit; }
+/* Separator is part of the link so it always shares the link's text color. */
+.topbar-nav .topbar-subnav-row a:not(:last-child)::after {
+  content: "|";
+  margin-left: 8px;
+  color: inherit;
+  user-select: none;
+}
+
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
 .topbar-health { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--p-muted); white-space: nowrap; }
 .topbar-health i { width: 7px; height: 7px; border-radius: 50%; background: #b9b2a6; }
@@ -456,17 +499,9 @@ code.mono, .mono { font-family: var(--mono); font-size: 0.86em; }
 
 .form, .form-grid { display: grid; gap: 12px; }
 .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.role-row { display: grid; grid-template-columns: 1.3fr 1fr 0.7fr auto; gap: 8px; align-items: end; }
 .milestone-row { display: grid; grid-template-columns: 0.8fr 0.7fr minmax(0, 1.8fr) auto; gap: 8px; align-items: end; }
 .stage-submitted { background: var(--warn-bg); }
 .card h3 { margin: 16px 0 8px; font-size: 0.98rem; }
-.seat-table input {
-  width: 6.5rem;
-  border: 1px solid #d9d0c2;
-  background: var(--bg-raised);
-  border-radius: 8px;
-  padding: 6px 8px;
-}
 .check-line {
   display: flex;
   align-items: center;
@@ -487,10 +522,6 @@ code.mono, .mono { font-family: var(--mono); font-size: 0.86em; }
 
 table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.mine-row { background: #f8f1e4; }
-.seat-action { white-space: nowrap; }
-.seat-invite { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 190px; }
-.seat-invite input { width: 9rem; }
 
 /* ===== Task detail: status-first layout ===== */
 .task-hero {
@@ -565,7 +596,7 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 .op-head h3 { margin: 0 0 2px; font-size: 1rem; }
 .op-head p { margin: 0 0 10px; font-size: 0.85rem; color: var(--ink-soft); }
 .op-body { display: grid; gap: 10px; justify-items: start; }
-.op-body .field, .op-body .picker { width: 100%; }
+.op-body .field { width: 100%; }
 .op-body .btn { margin-top: 2px; }
 .op-empty { display: grid; gap: 10px; justify-items: center; padding: 26px 12px; text-align: center; color: var(--ink-soft); }
 .op-empty p { margin: 0; }
@@ -584,7 +615,6 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 .summary-item { display: grid; gap: 2px; }
 .summary-item strong { font-weight: 600; overflow-wrap: anywhere; }
 .summary-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.summary-note { margin: 10px 0 0; font-size: 0.8rem; color: var(--ink-soft); }
 
 .task-panel { margin: 12px 0; padding: 0; overflow: hidden; }
 .task-panel > summary {
@@ -639,7 +669,6 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 .actions { display: grid; gap: 12px; }
 .action { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .action-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
-.picker fieldset { border: 1px solid var(--line); border-radius: 10px; }
 .choice { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 
 .score-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
@@ -1067,7 +1096,7 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
 }
 .portal-filter-total { color: var(--p-orange); font-weight: 650; }
 
-/* per-kind result block with dense text links */
+/* result block with dense text links */
 .portal-block {
   border: 1px solid var(--p-line); border-radius: 6px;
   margin-bottom: 16px; overflow: hidden;
@@ -1429,7 +1458,7 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
   .topbar-health { display: none; }
   .topbar-account-name { max-width: 100px; }
   .main { padding: 20px 16px 48px; }
-  .form-grid, .resume-fact-row, .role-row, .milestone-row, .facts, .chat-layout, .score-grid, .composer,
+  .form-grid, .resume-fact-row, .milestone-row, .facts, .chat-layout, .score-grid, .composer,
   .task-layout, .task-hero {
     grid-template-columns: 1fr;
   }

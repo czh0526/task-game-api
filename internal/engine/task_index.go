@@ -10,12 +10,12 @@ import (
 
 // indexQuery maps the store filter onto an index query. It returns ok=false
 // when the filter uses an attribute the denormalized index cannot express
-// (distance, amount range, urgency/recurrence/executor requirements), so the
+// (distance, amount range, urgency/recurrence/employment/executor requirements), so the
 // caller falls back to the authoritative store scan.
 func indexQuery(f model.TaskFilter) (search.Query, bool) {
 	if f.Latitude != nil || f.Longitude != nil || f.RadiusKm > 0 ||
 		f.MinAmount > 0 || f.MaxAmount > 0 ||
-		f.Urgency != "" || f.Recurrence != "" || f.ExecutorRequirement != "" {
+		f.Urgency != "" || f.Recurrence != "" || f.Employment != "" || f.ExecutorRequirement != "" {
 		return search.Query{}, false
 	}
 	switch f.Sort {
@@ -37,20 +37,8 @@ func indexQuery(f model.TaskFilter) (search.Query, bool) {
 	} else if len(f.Statuses) > 0 {
 		q.Statuses = append([]string{}, f.Statuses...)
 	}
-	// The denormalized doc has no category/kind separate filter surface beyond
-	// keyword; a Kind filter is expressed as a keyword to narrow safely.
-	if f.Kind != "" {
-		q.Keyword = appendKeyword(q.Keyword, f.Kind)
-	}
 	q.Limit = f.Limit
 	return q, true
-}
-
-func appendKeyword(base, extra string) string {
-	if base == "" {
-		return extra
-	}
-	return base + " " + extra
 }
 
 // listViaIndex answers a listing from the index. It returns ok=false to fall

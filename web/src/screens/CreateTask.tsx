@@ -2,20 +2,17 @@ import { useState } from "react";
 import {
   createIdempotencyKey,
   type AssigneePolicy,
-  type CollaborativeRole,
-  type SettlementMode,
   type Task,
   type TaskCreate,
-  type TaskKind,
+  type TaskEmployment,
   type TaskRecurrence,
   type TaskUrgency,
 } from "taskgame-client";
 import { useApp } from "../context";
 import {
+  EMPLOYMENT_LABEL,
   EXECUTOR_REQUIREMENT_PRESETS,
-  KIND_LABEL,
   RECURRENCE_LABEL,
-  SETTLEMENT_MODE_LABEL,
   URGENCY_LABEL,
   formatError,
   parseIntStrict,
@@ -33,13 +30,11 @@ import {
   remainderAmount,
 } from "../paymentForm";
 import type { MilestoneDraft, PaymentModeName } from "../paymentForm";
-import { href } from "../route";
-import { type ExpandedSeat, type RoleTemplate, SHARE_BPS_TOTAL, expandRoleTemplates, templatesFromSeats } from "../roles";
+import { href, useRoute } from "../route";
 import { PRESETS } from "../settings";
-import { Button, ErrorNote, Field, KindPill, OkNote, Screen, StatusPill } from "../ui";
+import { Button, ErrorNote, Field, OkNote, Screen, StatusPill } from "../ui";
 
 interface FormState {
-  kind: TaskKind;
   title: string;
   description: string;
   keywords: string;
@@ -48,34 +43,24 @@ interface FormState {
   longitude: string;
   urgency: TaskUrgency;
   recurrence: TaskRecurrence;
+  employment: TaskEmployment | "";
   executorRequirements: string;
   amount: string;
   deadline: string;
   quality: string;
   reviewHours: string;
-  slots: string;
   policy: "open" | "specific" | "criteria";
   policyUsers: string;
   minAbility: string;
-  settlementMode: SettlementMode;
-  templates: RoleTemplate[];
-  adjustShares: boolean;
-  shareDrafts: string[];
   paymentMode: PaymentModeName;
   milestones: MilestoneDraft[];
 }
 
-const DEFAULT_TEMPLATES: RoleTemplate[] = [{ name: "设计", slug: "design", count: "4" }];
-
-const EXAMPLE_TEMPLATES: RoleTemplate[] = [
-  { name: "设计", slug: "design", count: "4" },
-  { name: "文案", slug: "copy", count: "2" },
-];
-
 export function CreateTask() {
   const { client, clientError, settings } = useApp();
+  const route = useRoute();
+  const routeEmployment = route.name === "new" ? route.employment ?? "" : "";
   const [form, setForm] = useState<FormState>(() => ({
-    kind: "exclusive",
     title: "",
     description: "",
     keywords: "",
@@ -84,19 +69,15 @@ export function CreateTask() {
     longitude: "",
     urgency: "other",
     recurrence: "one_time",
+    employment: routeEmployment,
     executorRequirements: "",
     amount: "500",
     deadline: defaultDeadlineLocal(),
     quality: "达到书面验收标准",
     reviewHours: "72",
-    slots: "2",
     policy: "open",
     policyUsers: "",
     minAbility: "0",
-    settlementMode: "unified",
-    templates: DEFAULT_TEMPLATES.map((template) => ({ ...template })),
-    adjustShares: false,
-    shareDrafts: [],
     paymentMode: "one_shot",
     milestones: [],
   }));
@@ -104,61 +85,23 @@ export function CreateTask() {
   const [pending, setPending] = useState<"create" | "fund" | null>(null);
   const [created, setCreated] = useState<Task | null>(null);
 
-  const expanded = expandRoleTemplates(form.templates);
-  const shareDrafts = shareDraftsFor(form, expanded);
-  const shareSum = typeof expanded === "string" ? null : sumShareDrafts(shareDrafts);
-
   function patch(partial: Partial<FormState>) {
     setCreated(null);
     setForm((prev) => ({ ...prev, ...partial }));
   }
 
-  function fillExample(kind: TaskKind) {
-    const common = {
-      kind,
+  function fillExample() {
+    patch({
       amount: "500",
       deadline: defaultDeadlineLocal(),
       quality: "达到书面验收标准",
       reviewHours: "72",
-      ...(kind !== "collaborative" && form.paymentMode === "milestone"
-        ? { milestones: EXAMPLE_MILESTONES.map((row) => ({ ...row })) }
-        : {}),
-    };
-    if (kind === "exclusive") {
-      patch({
-        ...common,
-        title: "翻译发布说明",
-        description: "把 v0.1 发布说明从中文译成英文。",
-        location: "远程",
-        urgency: "within_week",
-        executorRequirements: "human, experienced",
-      });
-      return;
-    }
-    if (kind === "competitive") {
-      patch({
-        ...common,
-        title: "选定发布标题",
-        description: "两名服务者各提交一份。雇主确认时选定 submission_id。结算规则是 winner_take_all。",
-        location: "远程",
-        urgency: "within_3_days",
-        executorRequirements: "agent, experienced",
-        slots: "2",
-      });
-      return;
-    }
-    patch({
-      ...common,
-      paymentMode: "one_shot",
-      title: "撰写发布页",
-      description: "4 名设计、2 名文案。默认统一结算：坐满后由雇主开始，全部提交后再一次确认。退出后席位重新开放，退出者佣金和能力分都是 0。",
-      location: "北京",
-      urgency: "other",
+      ...(form.paymentMode === "milestone" ? { milestones: EXAMPLE_MILESTONES.map((row) => ({ ...row })) } : {}),
+      title: "翻译发布说明",
+      description: "把 v0.1 发布说明从中文译成英文。",
+      location: "远程",
+      urgency: "within_week",
       executorRequirements: "human, experienced",
-      settlementMode: "unified",
-      templates: EXAMPLE_TEMPLATES.map((template) => ({ ...template })),
-      adjustShares: false,
-      shareDrafts: [],
     });
   }
 
@@ -169,11 +112,6 @@ export function CreateTask() {
       .filter(Boolean);
     const next = current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
     patch({ executorRequirements: next.join(", ") });
-  }
-
-  function updateTemplate(index: number, partial: Partial<RoleTemplate>) {
-    setCreated(null);
-    setForm((prev) => withTemplates(prev, prev.templates.map((template, i) => (i === index ? { ...template, ...partial } : template))));
   }
 
   function updateMilestone(index: number, partial: Partial<MilestoneDraft>) {
@@ -218,18 +156,6 @@ export function CreateTask() {
     }));
   }
 
-  function editShare(index: number, value: string) {
-    setCreated(null);
-    setForm((prev) => {
-      const seats = expandRoleTemplates(prev.templates);
-      const drafts = shareDraftsFor(prev, seats);
-      if (drafts.length === 0) return prev;
-      const next = [...drafts];
-      next[index] = value;
-      return { ...prev, adjustShares: true, shareDrafts: next };
-    });
-  }
-
   async function onCreate() {
     if (!client) return;
     const built = buildTask(form);
@@ -264,7 +190,7 @@ export function CreateTask() {
   }
 
   const actingAsPublisher = settings.userId === PRESETS.publisher.userId && settings.authMode === "apiKey" && settings.apiKey === PRESETS.publisher.apiKey;
-  const milestoneMode = form.kind !== "collaborative" && form.paymentMode === "milestone";
+  const milestoneMode = form.paymentMode === "milestone";
   const sumLine = milestoneSumLabel(form.amount, form.milestones);
 
   return (
@@ -278,17 +204,7 @@ export function CreateTask() {
       ) : null}
 
       <div className="tabs">
-        {(["exclusive", "competitive", "collaborative"] as const).map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            className={form.kind === kind ? "tab on" : "tab"}
-            onClick={() => patch(kind === "collaborative" ? { kind, paymentMode: "one_shot" } : { kind })}
-          >
-            {KIND_LABEL[kind]} {kind}
-          </button>
-        ))}
-        <button type="button" className="btn ghost" onClick={() => fillExample(form.kind)}>
+        <button type="button" className="btn ghost" onClick={fillExample}>
           填入示例
         </button>
       </div>
@@ -373,6 +289,19 @@ export function CreateTask() {
             <Field label="重复周期 recurrence">
               <select value={form.recurrence} onChange={(event) => patch({ recurrence: event.target.value as TaskRecurrence })}>
                 {Object.entries(RECURRENCE_LABEL).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="用工类型" hint="全职或兼职，用于「找全职 / 找兼职」筛选">
+              <select
+                value={form.employment}
+                onChange={(event) => patch({ employment: event.target.value as TaskEmployment | "" })}
+              >
+                <option value="">未指定</option>
+                {Object.entries(EMPLOYMENT_LABEL).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
@@ -467,47 +396,40 @@ export function CreateTask() {
             <input value={form.minAbility} inputMode="numeric" onChange={(event) => patch({ minAbility: event.target.value })} />
           </Field>
         ) : null}
-        {form.kind === "collaborative" ? (
-          <p className="hint">
-            协作任务固定 <code className="mono">payment.mode = one_shot</code>。分阶段只用于单人和竞争。
-          </p>
-        ) : (
-          <fieldset>
-            <legend>报酬方式 payment.mode</legend>
-            {(
-              [
-                ["one_shot", "一次性"],
-                ["milestone", "分阶段"],
-              ] as const
-            ).map(([value, label]) => (
-              <label className="choice" key={value}>
-                <input
-                  type="radio"
-                  name="payment_mode"
-                  value={value}
-                  checked={form.paymentMode === value}
-                  onChange={() => {
-                    if (value === "milestone" && form.milestones.length === 0) {
-                      patch({ paymentMode: value, milestones: defaultMilestones(form.amount) });
-                      return;
-                    }
-                    patch({ paymentMode: value });
-                  }}
-                />
-                <span>
-                  {label} <span className="en">{value}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-        )}
+        <fieldset>
+          <legend>报酬方式 payment.mode</legend>
+          {(
+            [
+              ["one_shot", "一次性"],
+              ["milestone", "分阶段"],
+            ] as const
+          ).map(([value, label]) => (
+            <label className="choice" key={value}>
+              <input
+                type="radio"
+                name="payment_mode"
+                value={value}
+                checked={form.paymentMode === value}
+                onChange={() => {
+                  if (value === "milestone" && form.milestones.length === 0) {
+                    patch({ paymentMode: value, milestones: defaultMilestones(form.amount) });
+                    return;
+                  }
+                  patch({ paymentMode: value });
+                }}
+              />
+              <span>
+                {label} <span className="en">{value}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
 
         {milestoneMode ? (
           <div className="card">
             <h2>分阶段 milestones</h2>
             <p className="hint">
               先填报酬总额，再把金额拆到 1–20 个阶段。每个阶段需要 id（<code className="mono">[A-Za-z0-9_-]</code>，任务内唯一）、amount（非负整数）和 condition（必填，最多 500 字节）。请求不带 status，服务端记为 pending。阶段合计必须等于 payment.amount。增加阶段时，还没分完的差额会填进新行。确认时只拨付该阶段，注资仍是总额这一笔。
-              {form.kind === "competitive" ? " 竞争任务里，某一阶段的第一份提交进入待确认，其他人要等这一阶段确认或退回后才能再交。" : ""}
             </p>
             <p className={sumLine.matched ? "hint" : "banner warn"}>{sumLine.text}</p>
             {form.milestones.map((row, index) => (
@@ -552,167 +474,6 @@ export function CreateTask() {
           </div>
         ) : null}
 
-        {form.kind === "competitive" ? (
-          <div className="card">
-            <h2>竞争 competitive</h2>
-            <Field label="名额 slots" hint="2–100。结算规则固定 winner_take_all">
-              <input value={form.slots} inputMode="numeric" onChange={(event) => patch({ slots: event.target.value })} />
-            </Field>
-            <p className="hint">
-              settlement_rule = winner_take_all。一次性支付时，多名服务者都提交后，确认必须带 submission_id。分阶段时，每一阶段以第一份提交进入待确认，确认带 milestone_id。
-            </p>
-          </div>
-        ) : null}
-
-        {form.kind === "collaborative" ? (
-          <div className="card">
-            <h2>协作 collaborative</h2>
-            <fieldset>
-              <legend>结算方式 settlement_mode</legend>
-              {(["unified", "per_seat"] as const).map((mode) => (
-                <label className="choice" key={mode}>
-                  <input
-                    type="radio"
-                    name="settlement_mode"
-                    value={mode}
-                    checked={form.settlementMode === mode}
-                    onChange={() => patch({ settlementMode: mode })}
-                  />
-                  <span>
-                    {SETTLEMENT_MODE_LABEL[mode]} <span className="en">{mode}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-            <p className="hint">
-              {form.settlementMode === "per_seat"
-                ? "分别结算：任一席位入席后即可提交。确认时带 role_id，只拨付该席份额，其余继续托管。空席确认会把该份额退回雇主。不需要 start。"
-                : "统一结算（默认）：席位在 open 时坐满，雇主 start 后才开始。每一席都提交后才能一次确认。开始前退出任务仍是 open；开始后退出席位重开，任务保持 active。"}
-              {" "}
-              on_dropout = replace。按「角色 × 人数」填写。未勾选手动调整时，请求发送角色模板：quantity 是人数，share_bps 是这一角色的合计，各角色相加为 10000。服务端展开席位。人数为 1 时席位 id 就是基础 id；大于 1 时是 <code className="mono">基础id_1</code> … <code className="mono">基础id_人数</code>。10000 在全部席位间均分，余数在最后几席。
-            </p>
-            {form.templates.map((template, index) => (
-              <div className="role-row" key={index}>
-                <Field label="显示名称 name">
-                  <input
-                    value={template.name}
-                    maxLength={80}
-                    placeholder="设计"
-                    onChange={(event) => updateTemplate(index, { name: event.target.value })}
-                  />
-                </Field>
-                <Field label="基础 id">
-                  <input
-                    value={template.slug}
-                    maxLength={61}
-                    spellCheck={false}
-                    placeholder="可选，如 design"
-                    onChange={(event) => updateTemplate(index, { slug: event.target.value })}
-                  />
-                </Field>
-                <Field label="人数 count">
-                  <input
-                    value={template.count}
-                    inputMode="numeric"
-                    placeholder="4"
-                    onChange={(event) => updateTemplate(index, { count: event.target.value })}
-                  />
-                </Field>
-                <Button
-                  type="button"
-                  kind="ghost"
-                  disabled={form.templates.length <= 1}
-                  onClick={() => {
-                    setCreated(null);
-                    setForm((prev) => withTemplates(prev, prev.templates.filter((_, i) => i !== index)));
-                  }}
-                >
-                  移除
-                </Button>
-              </div>
-            ))}
-            <Button
-              type="button"
-              kind="secondary"
-              disabled={form.templates.length >= 20 || (typeof expanded !== "string" && expanded.length >= 20)}
-              onClick={() => {
-                setCreated(null);
-                setForm((prev) => withTemplates(prev, [...prev.templates, { name: "", slug: "", count: "1" }]));
-              }}
-            >
-              增加角色
-            </Button>
-
-            <h3>展开预览</h3>
-            {typeof expanded === "string" ? (
-              <p className="banner warn">{expanded}</p>
-            ) : (
-              <>
-                <p className={shareSum === SHARE_BPS_TOTAL ? "hint" : "banner warn"}>
-                  共 {expanded.length} 席，share_bps 合计 {shareSum === null ? "无效" : shareSum}
-                  {shareSum === SHARE_BPS_TOTAL ? "。" : "，需要 10000。"}
-                  {form.adjustShares ? " 手动调整后按逐席 roles[] 提交。" : " 创建请求只发送角色模板，由服务端展开。"}
-                </p>
-                <table className="seat-table">
-                  <thead>
-                    <tr>
-                      <th>role_id</th>
-                      <th>名称</th>
-                      <th>share_bps</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {expanded.map((seat, index) => {
-                      const draft = shareDrafts[index] ?? String(seat.share_bps);
-                      const share = parseIntStrict(draft);
-                      return (
-                        <tr key={seat.id}>
-                          <td>
-                            <code className="mono">{seat.id}</code>
-                          </td>
-                          <td>{seat.name}</td>
-                          <td>
-                            {form.adjustShares ? (
-                              <input
-                                aria-label={`${seat.id} share_bps`}
-                                value={draft}
-                                inputMode="numeric"
-                                onChange={(event) => editShare(index, event.target.value)}
-                              />
-                            ) : (
-                              draft
-                            )}{" "}
-                            <span className="en">{share === null ? "—" : `${(share / 100).toFixed(2)}%`}</span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                <label className="check-line">
-                  <input
-                    type="checkbox"
-                    checked={form.adjustShares}
-                    onChange={() => {
-                      setCreated(null);
-                      setForm((prev) => {
-                        if (prev.adjustShares) return { ...prev, adjustShares: false, shareDrafts: [] };
-                        const seats = expandRoleTemplates(prev.templates);
-                        return {
-                          ...prev,
-                          adjustShares: true,
-                          shareDrafts: typeof seats === "string" ? [] : seats.map((seat) => String(seat.share_bps)),
-                        };
-                      });
-                    }}
-                  />
-                  手动调整各席 share_bps
-                </label>
-              </>
-            )}
-          </div>
-        ) : null}
-
         <div className="toolbar">
           <Button type="submit" kind="primary" pending={pending === "create"} disabled={!client || pending !== null}>
             创建草稿
@@ -724,7 +485,6 @@ export function CreateTask() {
         <div className="card result">
           <div className="task-top">
             <StatusPill status={created.status} />
-            <KindPill kind={created.kind} />
           </div>
           <h2>{created.title}</h2>
           <p>
@@ -754,35 +514,6 @@ function splitTags(value: string): string[] {
         .filter(Boolean),
     ),
   );
-}
-
-function withTemplates(prev: FormState, templates: RoleTemplate[]): FormState {
-  const previousKey = seatKey(prev.templates);
-  const nextKey = seatKey(templates);
-  const keepDrafts = prev.adjustShares && previousKey !== null && previousKey === nextKey;
-  return { ...prev, templates, shareDrafts: keepDrafts ? prev.shareDrafts : [] };
-}
-
-function seatKey(templates: RoleTemplate[]): string | null {
-  const seats = expandRoleTemplates(templates);
-  if (typeof seats === "string") return null;
-  return seats.map((seat) => seat.id).join("\n");
-}
-
-function shareDraftsFor(form: FormState, expanded: ExpandedSeat[] | string): string[] {
-  if (typeof expanded === "string") return [];
-  if (form.adjustShares && form.shareDrafts.length === expanded.length) return form.shareDrafts;
-  return expanded.map((seat) => String(seat.share_bps));
-}
-
-function sumShareDrafts(drafts: string[]): number | null {
-  let sum = 0;
-  for (const draft of drafts) {
-    const share = parseIntStrict(draft);
-    if (share === null) return null;
-    sum += share;
-  }
-  return sum;
 }
 
 function buildTask(form: FormState): TaskCreate | string {
@@ -815,10 +546,10 @@ function buildTask(form: FormState): TaskCreate | string {
     ...(latitude !== undefined ? { latitude, longitude } : {}),
     urgency: form.urgency,
     recurrence: form.recurrence,
+    ...(form.employment ? { employment: form.employment } : {}),
     executor_requirements: executorRequirements,
   };
   const payment = buildPayment({
-    kind: form.kind,
     mode: form.paymentMode,
     amountText: form.amount,
     milestones: form.milestones,
@@ -849,44 +580,7 @@ function buildTask(form: FormState): TaskCreate | string {
   } else {
     assignee_policy = { type: "open" };
   }
-  const common = { title, description, keywords, attributes, payment, acceptance, assignee_policy };
-  if (form.kind === "exclusive") return { kind: "exclusive", ...common };
-  if (form.kind === "competitive") {
-    const slots = parseIntStrict(form.slots);
-    if (slots === null || slots < 2 || slots > 100) return "slots 需要是 2 到 100 的整数";
-    return { kind: "competitive", ...common, competitive: { slots, settlement_rule: "winner_take_all" } };
-  }
-  const roles = collaborativeRoles(form);
-  if (typeof roles === "string") return roles;
-  return {
-    kind: "collaborative",
-    ...common,
-    collaborative: { on_dropout: "replace", settlement_mode: form.settlementMode, roles },
-  };
-}
-
-function collaborativeRoles(form: FormState): CollaborativeRole[] | string {
-  const expanded = expandRoleTemplates(form.templates);
-  if (typeof expanded === "string") return expanded;
-  const drafts = shareDraftsFor(form, expanded);
-  const shares: number[] = [];
-  let sum = 0;
-  for (let index = 0; index < expanded.length; index += 1) {
-    const share = parseIntStrict(drafts[index] ?? "");
-    if (share === null || share < 0 || share > SHARE_BPS_TOTAL) return "share_bps 需要是 0 到 10000 的整数";
-    sum += share;
-    shares.push(share);
-  }
-  if (expanded.length < 1 || expanded.length > 20) return "协作任务需要 1 到 20 个席位";
-  if (sum !== SHARE_BPS_TOTAL) return `share_bps 合计是 ${sum}，需要 10000`;
-  if (form.adjustShares) {
-    return expanded.map((seat, index) => ({
-      id: seat.id,
-      name: seat.name,
-      share_bps: shares[index] ?? 0,
-    }));
-  }
-  return templatesFromSeats(expanded.map((seat, index) => ({ ...seat, share_bps: shares[index] ?? seat.share_bps })));
+  return { title, description, keywords, attributes, payment, acceptance, assignee_policy };
 }
 
 function defaultDeadlineLocal(): string {

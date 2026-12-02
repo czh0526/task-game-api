@@ -34,10 +34,10 @@ func (dialect) ChatReadUpsert() string {
 
 func (dialect) InviteUpsert() string {
 	return `
-		INSERT INTO invites (id, task_id, user_id, role_id, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO invites (id, task_id, user_id, status, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(task_id, user_id) DO UPDATE SET
-			role_id = excluded.role_id, status = excluded.status, updated_at = excluded.updated_at`
+			status = excluded.status, updated_at = excluded.updated_at`
 }
 
 func (dialect) MembershipUpsert() string {
@@ -75,7 +75,7 @@ func (dialect) KeywordSearchSQL() string {
 
 func (dialect) AttrExpr(path string) string {
 	switch path {
-	case "$.urgency", "$.recurrence", "$.latitude", "$.longitude":
+	case "$.urgency", "$.recurrence", "$.employment", "$.latitude", "$.longitude":
 	default:
 		panic("sqlite attr path " + path)
 	}

@@ -280,7 +280,7 @@ type taskRepo struct {
 	d Dialect
 }
 
-const taskCols = `id, kind, title, description, keywords, attributes, status, publisher_id, payment_mode, payment_amount, payment_conditions, milestones, acceptance_deadline, acceptance_quality, acceptance_constraints, review_hours, assignee_policy, competitive, collaborative, executor_ids, winning_submission_id, review_deadline, escrow_id, dispute_reason, cancel_reason, cancel_code, cancelled_at, chat_id, funded_at, start_deadline, winner_select_deadline, dispute_role_id, resolve_json, max_revisions, created_at, updated_at`
+const taskCols = `id, title, description, keywords, attributes, status, publisher_id, payment_mode, payment_amount, payment_conditions, milestones, acceptance_deadline, acceptance_quality, acceptance_constraints, review_hours, assignee_policy, executor_ids, review_deadline, escrow_id, dispute_reason, cancel_reason, cancel_code, cancelled_at, chat_id, funded_at, start_deadline, resolve_json, max_revisions, created_at, updated_at`
 
 func (r *taskRepo) Insert(ctx context.Context, t model.Task) error {
 	args, err := taskArgs(t)
@@ -421,10 +421,6 @@ func (r *taskRepo) taskWhere(f model.TaskFilter) (string, []any) {
 			args = append(args, status)
 		}
 	}
-	if f.Kind != "" {
-		q += ` AND kind = ?`
-		args = append(args, f.Kind)
-	}
 	if f.Q != "" {
 		// Full-text across title, description and keywords. instr() treats the
 		// needle literally, so %, _ and \ in user input need no escaping.
@@ -444,6 +440,10 @@ func (r *taskRepo) taskWhere(f model.TaskFilter) (string, []any) {
 	if f.Recurrence != "" {
 		q += ` AND ` + r.d.AttrExpr("$.recurrence") + ` = ?`
 		args = append(args, f.Recurrence)
+	}
+	if f.Employment != "" {
+		q += ` AND ` + r.d.AttrExpr("$.employment") + ` = ?`
+		args = append(args, f.Employment)
 	}
 	if f.ExecutorRequirement != "" {
 		q += r.d.ExecutorReqSQL()
@@ -522,16 +522,15 @@ func scanTask(s scanner) (model.Task, error) {
 	var t model.Task
 	var conditions, milestones, constraints, policy, executors, created, updated, deadline string
 	var keywordsJSON, attributesJSON, resolveJSON string
-	var competitive, collaborative, winning, review, cancelled, funded, startBy, winnerBy sql.NullString
+	var review, cancelled, funded, startBy sql.NullString
 	var reviewHours, maxRevisions int
 	err := s.Scan(
-		&t.ID, &t.Kind, &t.Title, &t.Description, &keywordsJSON, &attributesJSON, &t.Status, &t.PublisherID,
+		&t.ID, &t.Title, &t.Description, &keywordsJSON, &attributesJSON, &t.Status, &t.PublisherID,
 		&t.Payment.Mode, &t.Payment.Amount, &conditions, &milestones,
 		&deadline, &t.Acceptance.Quality, &constraints, &reviewHours,
-		&policy, &competitive, &collaborative, &executors,
-		&winning, &review, &t.EscrowID, &t.DisputeReason,
-		&t.CancelReason, &t.CancelCode, &cancelled, &t.ChatID, &funded, &startBy, &winnerBy,
-		&t.DisputeRoleID, &resolveJSON, &maxRevisions, &created, &updated,
+		&policy, &executors, &review, &t.EscrowID, &t.DisputeReason,
+		&t.CancelReason, &t.CancelCode, &cancelled, &t.ChatID, &funded, &startBy,
+		&resolveJSON, &maxRevisions, &created, &updated,
 	)
 	if err != nil {
 		return model.Task{}, err
@@ -572,27 +571,6 @@ func scanTask(s scanner) (model.Task, error) {
 	if t.AssigneePolicy.UserIDs == nil {
 		t.AssigneePolicy.UserIDs = []string{}
 	}
-	if competitive.Valid && competitive.String != "" && competitive.String != "null" {
-		var c model.Competitive
-		if err := json.Unmarshal([]byte(competitive.String), &c); err != nil {
-			return model.Task{}, err
-		}
-		t.Competitive = &c
-	}
-	if collaborative.Valid && collaborative.String != "" && collaborative.String != "null" {
-		var c model.Collaborative
-		if err := json.Unmarshal([]byte(collaborative.String), &c); err != nil {
-			return model.Task{}, err
-		}
-		if c.Roles == nil {
-			c.Roles = []model.Role{}
-		}
-		t.Collaborative = &c
-	}
-	if winning.Valid {
-		v := winning.String
-		t.WinningSubmissionID = &v
-	}
 	t.Acceptance.Deadline, err = model.ParseTime(deadline)
 	if err != nil {
 		return model.Task{}, err
@@ -613,10 +591,6 @@ func scanTask(s scanner) (model.Task, error) {
 		return model.Task{}, err
 	}
 	t.StartDeadline, err = parseNullTime(startBy)
-	if err != nil {
-		return model.Task{}, err
-	}
-	t.WinnerSelectDeadline, err = parseNullTime(winnerBy)
 	if err != nil {
 		return model.Task{}, err
 	}
@@ -667,21 +641,9 @@ func taskArgs(t model.Task) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	competitive, err := jsonOrNull(t.Competitive)
-	if err != nil {
-		return nil, err
-	}
-	collaborative, err := jsonOrNull(t.Collaborative)
-	if err != nil {
-		return nil, err
-	}
 	executors, err := jsonText(nilSlice(t.ExecutorIDs))
 	if err != nil {
 		return nil, err
-	}
-	var winning any
-	if t.WinningSubmissionID != nil && *t.WinningSubmissionID != "" {
-		winning = *t.WinningSubmissionID
 	}
 	var review any
 	if t.ReviewDeadline != nil {
@@ -695,14 +657,13 @@ func taskArgs(t model.Task) ([]any, error) {
 		resolveJSON = []byte("{}")
 	}
 	return []any{
-		t.ID, t.Kind, t.Title, t.Description, keywordsJSON, string(attributesJSON), t.Status, t.PublisherID,
+		t.ID, t.Title, t.Description, keywordsJSON, string(attributesJSON), t.Status, t.PublisherID,
 		t.Payment.Mode, t.Payment.Amount, conditions, milestones,
 		model.FormatTime(t.Acceptance.Deadline), t.Acceptance.Quality, constraints, t.Acceptance.ReviewHours,
-		string(policy), competitive, collaborative, executors,
-		winning, review, t.EscrowID, t.DisputeReason,
+		string(policy), executors, review, t.EscrowID, t.DisputeReason,
 		t.CancelReason, t.CancelCode, formatNullTime(t.CancelledAt), t.ChatID,
-		formatNullTime(t.FundedAt), formatNullTime(t.StartDeadline), formatNullTime(t.WinnerSelectDeadline),
-		t.DisputeRoleID, string(resolveJSON), t.Acceptance.MaxRevisions,
+		formatNullTime(t.FundedAt), formatNullTime(t.StartDeadline),
+		string(resolveJSON), t.Acceptance.MaxRevisions,
 		model.FormatTime(t.CreatedAt), model.FormatTime(t.UpdatedAt),
 	}, nil
 }
@@ -763,12 +724,12 @@ func (r *submissionRepo) Insert(ctx context.Context, s model.Submission) error {
 	}
 	status := s.Status
 	if status == "" {
-		status = model.SubmissionCurrent
+		status = "current"
 	}
 	_, err := r.q.ExecContext(ctx, `
-		INSERT INTO submissions (id, task_id, milestone_id, executor_id, payload, payload_ref, note, role_id, status, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		s.ID, s.TaskID, s.MilestoneID, s.ExecutorID, payload, ref, s.Note, s.RoleID, status, model.FormatTime(s.CreatedAt))
+		INSERT INTO submissions (id, task_id, milestone_id, executor_id, payload, payload_ref, note, status, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		s.ID, s.TaskID, s.MilestoneID, s.ExecutorID, payload, ref, s.Note, status, model.FormatTime(s.CreatedAt))
 	return err
 }
 
@@ -789,7 +750,7 @@ func (r *submissionRepo) MarkStatus(ctx context.Context, id, status string) erro
 
 func (r *submissionRepo) ListByTask(ctx context.Context, taskID string) ([]model.Submission, error) {
 	rows, err := r.q.QueryContext(ctx, `
-		SELECT id, task_id, milestone_id, executor_id, payload, COALESCE(payload_ref, ''), note, role_id, status, created_at
+		SELECT id, task_id, milestone_id, executor_id, payload, COALESCE(payload_ref, ''), note, status, created_at
 		FROM submissions WHERE task_id = ? ORDER BY created_at ASC, id ASC`, taskID)
 	if err != nil {
 		return nil, err
@@ -799,11 +760,11 @@ func (r *submissionRepo) ListByTask(ctx context.Context, taskID string) ([]model
 	for rows.Next() {
 		var s model.Submission
 		var payload, ref, created string
-		if err := rows.Scan(&s.ID, &s.TaskID, &s.MilestoneID, &s.ExecutorID, &payload, &ref, &s.Note, &s.RoleID, &s.Status, &created); err != nil {
+		if err := rows.Scan(&s.ID, &s.TaskID, &s.MilestoneID, &s.ExecutorID, &payload, &ref, &s.Note, &s.Status, &created); err != nil {
 			return nil, err
 		}
 		if s.Status == "" {
-			s.Status = model.SubmissionCurrent
+			s.Status = "current"
 		}
 		// The ref is authoritative: when present, the inline payload is '{}'.
 		// Fall back to inline for legacy rows written before externalization.
@@ -1459,7 +1420,7 @@ type inviteRepo struct {
 
 func (r *inviteRepo) Upsert(ctx context.Context, inv model.Invite) error {
 	_, err := r.q.ExecContext(ctx, r.d.InviteUpsert(),
-		inv.ID, inv.TaskID, inv.UserID, inv.RoleID, inv.Status, model.FormatTime(inv.CreatedAt), model.FormatTime(inv.UpdatedAt))
+		inv.ID, inv.TaskID, inv.UserID, inv.Status, model.FormatTime(inv.CreatedAt), model.FormatTime(inv.UpdatedAt))
 	return err
 }
 
@@ -1480,7 +1441,7 @@ func (r *inviteRepo) Update(ctx context.Context, inv model.Invite) error {
 }
 
 func (r *inviteRepo) Get(ctx context.Context, id string) (model.Invite, error) {
-	row := r.q.QueryRowContext(ctx, `SELECT id, task_id, user_id, COALESCE(role_id, ''), status, created_at, updated_at FROM invites WHERE id = ?`, id)
+	row := r.q.QueryRowContext(ctx, `SELECT id, task_id, user_id, status, created_at, updated_at FROM invites WHERE id = ?`, id)
 	inv, err := scanInvite(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Invite{}, store.ErrNotFound
@@ -1490,7 +1451,7 @@ func (r *inviteRepo) Get(ctx context.Context, id string) (model.Invite, error) {
 
 func (r *inviteRepo) Find(ctx context.Context, taskID, userID string) (model.Invite, error) {
 	row := r.q.QueryRowContext(ctx, `
-		SELECT id, task_id, user_id, COALESCE(role_id, ''), status, created_at, updated_at
+		SELECT id, task_id, user_id, status, created_at, updated_at
 		FROM invites WHERE task_id = ? AND user_id = ?`, taskID, userID)
 	inv, err := scanInvite(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1500,19 +1461,14 @@ func (r *inviteRepo) Find(ctx context.Context, taskID, userID string) (model.Inv
 }
 
 func (r *inviteRepo) ListByTask(ctx context.Context, taskID string) ([]model.Invite, error) {
-	return r.listInvites(ctx, `SELECT id, task_id, user_id, COALESCE(role_id, ''), status, created_at, updated_at FROM invites WHERE task_id = ? ORDER BY created_at ASC, id ASC`, taskID)
+	return r.listInvites(ctx, `SELECT id, task_id, user_id, status, created_at, updated_at FROM invites WHERE task_id = ? ORDER BY created_at ASC, id ASC`, taskID)
 }
 
 func (r *inviteRepo) ListByUser(ctx context.Context, userID, status string) ([]model.Invite, error) {
 	if status == "" {
-		return r.listInvites(ctx, `SELECT id, task_id, user_id, COALESCE(role_id, ''), status, created_at, updated_at FROM invites WHERE user_id = ? ORDER BY created_at DESC, id DESC`, userID)
+		return r.listInvites(ctx, `SELECT id, task_id, user_id, status, created_at, updated_at FROM invites WHERE user_id = ? ORDER BY created_at DESC, id DESC`, userID)
 	}
-	return r.listInvites(ctx, `SELECT id, task_id, user_id, COALESCE(role_id, ''), status, created_at, updated_at FROM invites WHERE user_id = ? AND status = ? ORDER BY created_at DESC, id DESC`, userID, status)
-}
-
-func (r *inviteRepo) DeleteByRole(ctx context.Context, taskID, roleID string) error {
-	_, err := r.q.ExecContext(ctx, `DELETE FROM invites WHERE task_id = ? AND role_id = ?`, taskID, roleID)
-	return err
+	return r.listInvites(ctx, `SELECT id, task_id, user_id, status, created_at, updated_at FROM invites WHERE user_id = ? AND status = ? ORDER BY created_at DESC, id DESC`, userID, status)
 }
 
 func (r *inviteRepo) DeleteByUser(ctx context.Context, taskID, userID string) error {
@@ -1543,7 +1499,7 @@ func (r *inviteRepo) listInvites(ctx context.Context, query string, args ...any)
 func scanInvite(s scanner) (model.Invite, error) {
 	var inv model.Invite
 	var created, updated string
-	if err := s.Scan(&inv.ID, &inv.TaskID, &inv.UserID, &inv.RoleID, &inv.Status, &created, &updated); err != nil {
+	if err := s.Scan(&inv.ID, &inv.TaskID, &inv.UserID, &inv.Status, &created, &updated); err != nil {
 		return model.Invite{}, err
 	}
 	var err error

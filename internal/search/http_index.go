@@ -89,7 +89,6 @@ type taskDocWire struct {
 	Description string   `json:"description"`
 	Keywords    []string `json:"keywords"`
 	Category    string   `json:"category"`
-	Kind        string   `json:"kind"`
 	Status      string   `json:"status"`
 	CreatedAt   string   `json:"created_at"`
 }
@@ -101,14 +100,14 @@ func wireOf(doc TaskDoc) taskDocWire {
 	}
 	return taskDocWire{
 		ID: doc.ID, Title: doc.Title, Description: doc.Description, Keywords: kw,
-		Category: doc.Category, Kind: doc.Kind, Status: doc.Status, CreatedAt: doc.CreatedAt,
+		Category: doc.Category, Status: doc.Status, CreatedAt: doc.CreatedAt,
 	}
 }
 
 func (w taskDocWire) doc() TaskDoc {
 	return TaskDoc{
 		ID: w.ID, Title: w.Title, Description: w.Description, Keywords: w.Keywords,
-		Category: w.Category, Kind: w.Kind, Status: w.Status, CreatedAt: w.CreatedAt,
+		Category: w.Category, Status: w.Status, CreatedAt: w.CreatedAt,
 	}
 }
 
@@ -158,7 +157,6 @@ func (h *HTTPTaskIndex) EnsureIndex(ctx context.Context) error {
 				"description": map[string]any{"type": "text"},
 				"keywords":    map[string]any{"type": "keyword"},
 				"category":    map[string]any{"type": "keyword"},
-				"kind":        map[string]any{"type": "keyword"},
 				"status":      map[string]any{"type": "keyword"},
 				"created_at":  map[string]any{"type": "keyword"},
 			},

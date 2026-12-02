@@ -25,19 +25,6 @@ func newEngineWith(t *testing.T, initial int64, opts ...Option) (*Engine, store.
 	return New(st, "credits", all...), st, clk
 }
 
-func perSeatReq(clk *clock) *types.CreateTaskReq {
-	req := exclusiveReq(clk)
-	req.Kind = model.KindCollaborative
-	req.Collaborative = &types.Collaborative{
-		SettlementMode: model.SettlementPerSeat,
-		Roles: []types.CollaborativeRole{
-			{Id: "design", Name: "Design", ShareBps: 6000},
-			{Id: "copy", Name: "Copy", ShareBps: 4000},
-		},
-	}
-	return req
-}
-
 func TestCancelOpenRefundsAndDraft(t *testing.T) {
 	ctx := context.Background()
 	eng, st, clk := newEngine(t, 1_000_000)
@@ -123,14 +110,14 @@ func TestReviseThenConfirmAndLimit(t *testing.T) {
 		t.Fatalf("executor joined chat: %v", err)
 	}
 	submitted, err := eng.SubmitTask(ctx, "usr_executor", &types.SubmitTaskReq{TaskId: created.Id, Payload: map[string]any{"n": 1}, Note: "first"})
-	if err != nil || len(submitted.Submissions) != 1 || submitted.Submissions[0].Status != model.SubmissionCurrent {
+	if err != nil || len(submitted.Submissions) != 1 || submitted.Submissions[0].Status != submissionStatusCurrent {
 		t.Fatalf("submission list %+v err %v", submitted.Submissions, err)
 	}
 	revised, err := eng.ReviseTask(ctx, "usr_publisher", &types.ReviseTaskReq{TaskId: created.Id, Reason: "please fix the intro"})
 	if err != nil || revised.Status != model.StatusActive || revised.ReviewDeadline != nil {
 		t.Fatalf("revise %+v err %v", revised.Status, err)
 	}
-	if revised.Submissions[0].Status != model.SubmissionSuperseded {
+	if revised.Submissions[0].Status != submissionStatusSuperseded {
 		t.Fatalf("history %+v", revised.Submissions)
 	}
 	if _, err := eng.SubmitTask(ctx, "usr_executor", &types.SubmitTaskReq{TaskId: created.Id, Payload: map[string]any{"n": 2}}); err != nil {
@@ -219,90 +206,10 @@ func TestMutualResolveAgreeDisagreeAndArbitrate(t *testing.T) {
 	}
 }
 
-func TestPerSeatCancelRemainderAndSeatDispute(t *testing.T) {
-	ctx := context.Background()
-	eng, st, clk := newEngineWith(t, 1_000_000, WithArbiters([]string{"usr_arbiter"}))
-	created, err := eng.CreateTask(ctx, "usr_publisher", perSeatReq(clk))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.FundTask(ctx, "usr_publisher", &types.FundTaskReq{TaskId: created.Id}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.AcceptTask(ctx, "usr_design", &types.AcceptTaskReq{TaskId: created.Id, RoleId: "design"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.SubmitTask(ctx, "usr_design", &types.SubmitTaskReq{TaskId: created.Id, Payload: map[string]any{"d": 1}}); err != nil {
-		t.Fatal(err)
-	}
-	partial, err := eng.CancelTask(ctx, "usr_publisher", &types.CancelTaskReq{TaskId: created.Id, Reason: "drop the empty seat"})
-	if err != nil || partial.Status != model.StatusInReview {
-		t.Fatalf("partial cancel %+v err %v", partial, err)
-	}
-	var copyRefunded bool
-	for _, role := range partial.Collaborative.Roles {
-		if role.Id == "copy" && role.Status == model.RoleRefunded {
-			copyRefunded = true
-		}
-		if role.Id == "design" && role.Status != model.RoleSubmitted {
-			t.Fatalf("design seat %+v", role)
-		}
-	}
-	if !copyRefunded || partial.Escrow.Held != 300 {
-		t.Fatalf("copy refund held %d roles %+v", partial.Escrow.Held, partial.Collaborative.Roles)
-	}
-	if _, err := eng.AcceptTask(ctx, "usr_copy", &types.AcceptTaskReq{TaskId: created.Id, RoleId: "copy"}); codeOf(err) != "conflict" {
-		t.Fatalf("refunded seat %v", err)
-	}
-
-	created, err = eng.CreateTask(ctx, "usr_publisher", perSeatReq(clk))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.FundTask(ctx, "usr_publisher", &types.FundTaskReq{TaskId: created.Id}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.AcceptTask(ctx, "usr_design", &types.AcceptTaskReq{TaskId: created.Id, RoleId: "design"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.AcceptTask(ctx, "usr_copy", &types.AcceptTaskReq{TaskId: created.Id, RoleId: "copy"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.SubmitTask(ctx, "usr_design", &types.SubmitTaskReq{TaskId: created.Id, Payload: map[string]any{"d": 1}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.SubmitTask(ctx, "usr_copy", &types.SubmitTaskReq{TaskId: created.Id, Payload: map[string]any{"c": 1}}); err != nil {
-		t.Fatal(err)
-	}
-	disputed, err := eng.DisputeTask(ctx, "usr_publisher", &types.DisputeTaskReq{TaskId: created.Id, Reason: "design is incomplete", RoleId: "design"})
-	if err != nil || disputed.Escrow.Frozen != 300 || disputed.Escrow.Held != 500 {
-		t.Fatalf("seat dispute frozen/held %+v err %v", disputed.Escrow, err)
-	}
-	paid, err := eng.ConfirmTask(ctx, "usr_publisher", &types.ConfirmTaskReq{TaskId: created.Id, RoleId: "copy"})
-	if err != nil || paid.Escrow.Held != 300 {
-		t.Fatalf("other seat still payable %+v err %v", paid, err)
-	}
-	if _, err := eng.ResolveTask(ctx, "usr_copy", &types.ResolveTaskReq{TaskId: created.Id, Outcome: model.OutcomePayExecutor, RoleId: "design"}); codeOf(err) != "forbidden" {
-		t.Fatalf("other executor resolve %v", err)
-	}
-	if _, err := eng.ResolveTask(ctx, "usr_design", &types.ResolveTaskReq{TaskId: created.Id, Outcome: model.OutcomePayExecutor}); err != nil {
-		t.Fatal(err)
-	}
-	settled, err := eng.ResolveTask(ctx, "usr_publisher", &types.ResolveTaskReq{TaskId: created.Id, Outcome: model.OutcomePayExecutor})
-	if err != nil || settled.Status != model.StatusSettled || settled.Escrow.Held != 0 {
-		t.Fatalf("seat resolve %+v err %v", settled, err)
-	}
-	design, _ := st.Users().Get(ctx, "usr_design")
-	copy, _ := st.Users().Get(ctx, "usr_copy")
-	if design.Balance != 1_000_300 || copy.Balance != 1_000_200 {
-		t.Fatalf("design %d copy %d", design.Balance, copy.Balance)
-	}
-}
-
 func TestTimeouts(t *testing.T) {
 	ctx := context.Background()
 	eng, st, clk := newEngineWith(t, 1_000_000, WithTimeouts(TimeoutConfig{
-		OpenTimeout: time.Hour, StartTimeout: time.Hour, SeatTimeout: time.Hour, WinnerSelectHours: 1,
+		OpenTimeout: time.Hour,
 	}))
 
 	created, err := eng.CreateTask(ctx, "usr_publisher", exclusiveReq(clk))
@@ -327,108 +234,6 @@ func TestTimeouts(t *testing.T) {
 	pub, _ := st.Users().Get(ctx, "usr_publisher")
 	if pub.Balance != 1_000_000 {
 		t.Fatalf("refund balance %d", pub.Balance)
-	}
-
-	req := exclusiveReq(clk)
-	req.Kind = model.KindCollaborative
-	req.Collaborative = &types.Collaborative{Roles: []types.CollaborativeRole{
-		{Id: "design", Name: "Design", ShareBps: 6000},
-		{Id: "copy", Name: "Copy", ShareBps: 4000},
-	}}
-	created, err = eng.CreateTask(ctx, "usr_publisher", req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.FundTask(ctx, "usr_publisher", &types.FundTaskReq{TaskId: created.Id}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.AcceptTask(ctx, "usr_design", &types.AcceptTaskReq{TaskId: created.Id, RoleId: "design"}); err != nil {
-		t.Fatal(err)
-	}
-	filled, err := eng.AcceptTask(ctx, "usr_copy", &types.AcceptTaskReq{TaskId: created.Id, RoleId: "copy"})
-	if err != nil || filled.Status != model.StatusOpen || filled.StartDeadline == nil {
-		t.Fatalf("start deadline %+v err %v", filled, err)
-	}
-	clk.t = clk.t.Add(2 * time.Hour)
-	if n, err := eng.AutoSettleDue(ctx); err != nil || n != 1 {
-		t.Fatalf("start timeout n=%d err=%v", n, err)
-	}
-	got, err = eng.GetTask(ctx, created.Id)
-	if err != nil || got.Status != model.StatusCancelled || got.CancelCode == nil || *got.CancelCode != model.CancelStartTimeout {
-		t.Fatalf("start timeout %+v err %v", got, err)
-	}
-	design, _ := st.Users().Get(ctx, "usr_design")
-	if design.Balance != 1_000_000 || design.Ability != 0 {
-		t.Fatalf("unstarted executor %+v", design)
-	}
-
-	created, err = eng.CreateTask(ctx, "usr_publisher", perSeatReq(clk))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.FundTask(ctx, "usr_publisher", &types.FundTaskReq{TaskId: created.Id}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.AcceptTask(ctx, "usr_design", &types.AcceptTaskReq{TaskId: created.Id, RoleId: "design"}); err != nil {
-		t.Fatal(err)
-	}
-	clk.t = clk.t.Add(2 * time.Hour)
-	if n, err := eng.AutoSettleDue(ctx); err != nil || n != 1 {
-		t.Fatalf("seat timeout n=%d err=%v", n, err)
-	}
-	got, err = eng.GetTask(ctx, created.Id)
-	if err != nil || got.Escrow.Held != 300 {
-		t.Fatalf("only the open seat refunds %+v err %v", got, err)
-	}
-	for _, role := range got.Collaborative.Roles {
-		if role.Id == "copy" && role.Status != model.RoleRefunded {
-			t.Fatalf("copy %+v", role)
-		}
-		if role.Id == "design" && role.Status != model.RoleFilled {
-			t.Fatalf("design %+v", role)
-		}
-	}
-
-	comp := exclusiveReq(clk)
-	comp.Kind = model.KindCompetitive
-	comp.Acceptance.ReviewHours = 1
-	comp.Competitive = &types.Competitive{Slots: 2}
-	created, err = eng.CreateTask(ctx, "usr_publisher", comp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.FundTask(ctx, "usr_publisher", &types.FundTaskReq{TaskId: created.Id}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.AcceptTask(ctx, "usr_executor", &types.AcceptTaskReq{TaskId: created.Id}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.AcceptTask(ctx, "usr_executor_2", &types.AcceptTaskReq{TaskId: created.Id}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.SubmitTask(ctx, "usr_executor", &types.SubmitTaskReq{TaskId: created.Id, Payload: map[string]any{"v": 1}}); err != nil {
-		t.Fatal(err)
-	}
-	submitted, err := eng.SubmitTask(ctx, "usr_executor_2", &types.SubmitTaskReq{TaskId: created.Id, Payload: map[string]any{"v": 2}})
-	if err != nil || submitted.WinnerSelectDeadline == nil || len(submitted.Submissions) != 2 {
-		t.Fatalf("winner deadline %+v subs %d err %v", submitted.WinnerSelectDeadline, len(submitted.Submissions), err)
-	}
-	clk.t = clk.t.Add(90 * time.Minute)
-	if n, err := eng.AutoSettleDue(ctx); err != nil || n != 0 {
-		t.Fatalf("before winner deadline n=%d err=%v", n, err)
-	}
-	clk.t = clk.t.Add(2 * time.Hour)
-	if n, err := eng.AutoSettleDue(ctx); err != nil || n != 1 {
-		t.Fatalf("winner timeout n=%d err=%v", n, err)
-	}
-	got, err = eng.GetTask(ctx, created.Id)
-	if err != nil || got.Status != model.StatusCancelled || got.CancelCode == nil || *got.CancelCode != model.CancelWinnerSelectTimeout || got.WinningSubmissionId != nil {
-		t.Fatalf("winner timeout %+v err %v", got, err)
-	}
-	first, _ := st.Users().Get(ctx, "usr_executor")
-	second, _ := st.Users().Get(ctx, "usr_executor_2")
-	if first.Balance != 1_000_000 || second.Balance != 1_000_000 || first.Ability != 0 || second.Ability != 0 {
-		t.Fatalf("winner timeout paid %+v %+v", first, second)
 	}
 
 	early := exclusiveReq(clk)

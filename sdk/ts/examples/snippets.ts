@@ -7,7 +7,6 @@ import {
   apiKey,
   bearer,
   isTaskGameError,
-  submissionIdsFromConfirmError,
   verifyWebhookSignature,
   parseWebhookEnvelope,
   type TaskCreate,
@@ -36,9 +35,8 @@ export function clients(publisherJwt: string, executorJwt: string): { publisher:
   return { publisher, executor: publisher.withAuth(bearer(executorJwt)) };
 }
 
-export function exclusiveBody(deadline: string): TaskCreate {
+export function taskBody(deadline: string): TaskCreate {
   return {
-    kind: "exclusive",
     title: "Translate release notes",
     description: "Translate the v0.1 notes from Chinese to English.",
     payment: { mode: "one_shot", amount: 500 },
@@ -51,97 +49,24 @@ export function exclusiveBody(deadline: string): TaskCreate {
   };
 }
 
-export async function confirmCompetitive(publisher: TaskGameClient, taskId: string, chosenSubmissionId: string) {
-  try {
-    await publisher.confirmTask(taskId, {});
-  } catch (error) {
-    const ids = submissionIdsFromConfirmError(error);
-    if (!ids) throw error;
-    if (!ids.includes(chosenSubmissionId)) {
-      throw new Error(`submission ${chosenSubmissionId} is not in ${ids.join(", ")}`);
-    }
-  }
-  return publisher.confirmTask(taskId, { submission_id: chosenSubmissionId });
-}
-
-/** One template. The server stores writer_1..writer_4 at 2500 bps each. */
-export function collaborativeQuantityBody(deadline: string): TaskCreate {
-  return {
-    kind: "collaborative",
-    title: "Write the launch page",
-    description: "Four writer seats from one role template.",
-    payment: { mode: "one_shot", amount: 500 },
-    acceptance: {
-      deadline,
-      quality: "Meets the written acceptance bar",
-      review_hours: 72,
-    },
-    assignee_policy: { type: "open" },
-    collaborative: {
-      on_dropout: "replace",
-      roles: [{ id: "writer", name: "Writer", quantity: 4, share_bps: 10000 }],
-    },
-  };
-}
-
-/** per_seat pays each submitted seat on its own. unified is the default when the field is omitted. */
-export function perSeatBody(deadline: string): TaskCreate {
-  const body = collaborativeBody(deadline);
+/** In milestone mode each confirm releases one milestone. */
+export function milestoneBody(deadline: string): TaskCreate {
+  const body = taskBody(deadline);
   return {
     ...body,
-    description: "Design can settle before copy is filled.",
-    collaborative: {
-      on_dropout: "replace",
-      settlement_mode: "per_seat",
-      roles: body.collaborative?.roles ?? [],
-    },
-  };
-}
-
-export async function startUnified(publisher: TaskGameClient, taskId: string) {
-  return publisher.startTask(taskId);
-}
-
-export async function confirmSeat(publisher: TaskGameClient, taskId: string, roleId: string) {
-  return publisher.confirmTask(taskId, { role_id: roleId });
-}
-
-export function collaborativeBody(deadline: string): TaskCreate {
-  return {
-    kind: "collaborative",
-    title: "Write the launch page",
-    description: "Design and copy seats. Dropout reopens the seat and pays nothing.",
-    payment: { mode: "one_shot", amount: 500 },
-    acceptance: {
-      deadline,
-      quality: "Meets the written acceptance bar",
-      review_hours: 72,
-    },
-    assignee_policy: { type: "open" },
-    collaborative: {
-      on_dropout: "replace",
-      roles: [
-        { id: "design", name: "Design", share_bps: 6000 },
-        { id: "copy", name: "Copy", share_bps: 4000 },
+    payment: {
+      mode: "milestone",
+      amount: 500,
+      milestones: [
+        { id: "draft", amount: 200, condition: "Draft delivered" },
+        { id: "final", amount: 300, condition: "Final copy delivered" },
       ],
     },
   };
 }
 
-export async function replaceDroppedSeat(
-  taskId: string,
-  exitee: TaskGameClient,
-  stayer: TaskGameClient,
-  replacement: TaskGameClient,
-) {
-  await exitee.acceptTask(taskId, { role_id: "design" });
-  await stayer.acceptTask(taskId, { role_id: "copy" });
-  const dropped = await exitee.dropoutTask(taskId);
-  const design = dropped.collaborative?.roles?.find((role) => role.id === "design");
-  if (design?.status !== "open") {
-    throw new Error("design seat should be open after dropout");
-  }
-  return replacement.acceptTask(taskId, { role_id: "design" });
+export async function confirmMilestone(publisher: TaskGameClient, taskId: string, milestoneId: string) {
+  return publisher.confirmTask(taskId, { milestone_id: milestoneId });
 }
 
 export async function readWebhook(secret: string, rawBody: string, signature: string | null) {

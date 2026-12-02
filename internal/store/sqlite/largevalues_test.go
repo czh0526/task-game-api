@@ -84,7 +84,7 @@ func TestLargeValuesExternalized(t *testing.T) {
 	big := map[string]any{"evidence": string(bytes.Repeat([]byte("x"), 8<<10))}
 	payload, _ := json.Marshal(big)
 	if err := st.Submissions().Insert(ctx, model.Submission{
-		ID: "sub_big", TaskID: "tsk_1", ExecutorID: "usr_av", Payload: payload, Status: model.SubmissionCurrent,
+		ID: "sub_big", TaskID: "tsk_1", ExecutorID: "usr_av", Payload: payload, Status: "current",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestSmallPayloadStaysInline(t *testing.T) {
 
 	small := []byte(`{"step":1,"body":"short"}`)
 	if err := st.Submissions().Insert(ctx, model.Submission{
-		ID: "sub_small", TaskID: "tsk_1", ExecutorID: "usr_x", Payload: small, Status: model.SubmissionCurrent,
+		ID: "sub_small", TaskID: "tsk_1", ExecutorID: "usr_x", Payload: small, Status: "current",
 	}); err != nil {
 		t.Fatal(err)
 	}

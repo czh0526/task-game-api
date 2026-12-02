@@ -3,20 +3,12 @@
  * Pure functions only, so the wording can be tested without rendering React.
  */
 
-import { canInviteTask } from "./stageLoop.ts";
-
 export type ViewerRole = "guest" | "publisher" | "executor" | "observer";
 
 export interface TaskViewTask {
   status: string;
-  kind: string;
   publisher_id: string;
   executor_ids?: string[];
-  dispute_role_id?: string | null;
-  collaborative?: {
-    settlement_mode?: string;
-    roles?: Array<{ assignee_user_id?: string | null; status?: string }>;
-  };
   payment?: { mode: string };
 }
 
@@ -27,20 +19,12 @@ export function viewerRole(task: TaskViewTask, me: string | undefined): ViewerRo
   if (!me) return "guest";
   if (me === task.publisher_id) return "publisher";
   if ((task.executor_ids ?? []).includes(me)) return "executor";
-  if (
-    (task.collaborative?.roles ?? []).some(
-      (role) => role.assignee_user_id === me && (role.status === "filled" || role.status === "submitted"),
-    )
-  ) {
-    return "executor";
-  }
   return "observer";
 }
 
 /** One sentence telling the viewer whose turn it is and what happens next. */
 export function viewerHint(task: TaskViewTask, me: string | undefined): string {
   const role = viewerRole(task, me);
-  const unified = task.collaborative?.settlement_mode !== "per_seat";
   switch (task.status) {
     case "draft":
       return role === "publisher"
@@ -48,12 +32,6 @@ export function viewerHint(task: TaskViewTask, me: string | undefined): string {
         : "雇主尚未注资。注资后任务才会对外开放。";
     case "open":
       if (role === "publisher") {
-        if (task.kind === "collaborative" && unified) {
-          return "席位已经坐满。点击「开始服务」，需求进入进行中。";
-        }
-        if (!canInviteTask(me, task)) {
-          return "等待服务者接单。名额已满，暂时无法邀请新人。";
-        }
         return "等待服务者接单。你可以邀请合适的人参与。";
       }
       if (role === "executor") return "任务正在招募。条件合适的话，现在就可以接单。";

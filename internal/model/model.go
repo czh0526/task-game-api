@@ -28,10 +28,6 @@ func ParseTime(s string) (time.Time, error) {
 }
 
 const (
-	KindExclusive     = "exclusive"
-	KindCompetitive   = "competitive"
-	KindCollaborative = "collaborative"
-
 	StatusDraft     = "draft"
 	StatusOpen      = "open"
 	StatusActive    = "active"
@@ -53,21 +49,6 @@ const (
 	EscrowFreeze   = "freeze"
 	EscrowUnfreeze = "unfreeze"
 
-	RoleOpen      = "open"
-	RoleFilled    = "filled"
-	RoleDropped   = "dropped"
-	RoleSubmitted = "submitted"
-	RoleSettled   = "settled"
-	RoleRefunded  = "refunded"
-	RoleDisputed  = "disputed"
-	// RoleRemoved is a publisher-removed empty seat. It stays in Collaborative.Roles
-	// so share_bps still sums to 10000 for payout math, but is hidden from the API
-	// and excluded from capacity, settlement and invites.
-	RoleRemoved = "removed"
-
-	SubmissionCurrent    = "current"
-	SubmissionSuperseded = "superseded"
-
 	InvitePending  = "pending"
 	InviteAccepted = "accepted"
 	InviteDeclined = "declined"
@@ -83,21 +64,15 @@ const (
 	OutcomeRefundPublisher = "refund_publisher"
 	OutcomeSplit           = "split"
 
-	CancelOpenTimeout         = "open_timeout"
-	CancelStartTimeout        = "start_timeout"
-	CancelWinnerSelectTimeout = "winner_select_timeout"
-	CancelSeatTimeout         = "seat_timeout"
+	CancelOpenTimeout  = "open_timeout"
+	CancelStartTimeout = "start_timeout"
 
 	MilestonePending   = "pending"
 	MilestoneSubmitted = "submitted"
 	MilestoneReleased  = "released"
 	MilestoneDisputed  = "disputed"
 
-	SettlementWinnerTakeAll = "winner_take_all"
-	SettlementPerSeat       = "per_seat"
-	SettlementUnified       = "unified"
-	DropoutReplace          = "replace"
-	CurrencyCredits         = "credits"
+	CurrencyCredits = "credits"
 
 	// Deadline urgency buckets.
 	UrgencyWithin3Days = "within_3_days"
@@ -110,6 +85,13 @@ const (
 	RecurrenceWeekly  = "weekly"
 	RecurrenceMonthly = "monthly"
 
+	// Employment type: full-time, part-time, hourly, piece-rate or other.
+	EmploymentFullTime  = "full_time"
+	EmploymentPartTime  = "part_time"
+	EmploymentHourly    = "hourly"
+	EmploymentPieceRate = "piece_rate"
+	EmploymentOther     = "other"
+
 	DeliveryPending    = "pending"
 	DeliveryDelivering = "delivering"
 	DeliveryDelivered  = "delivered"
@@ -119,7 +101,6 @@ const (
 const (
 	EventTaskFunded            = "task.funded"
 	EventTaskAccepted          = "task.accepted"
-	EventTaskStarted           = "task.started"
 	EventTaskSubmitted         = "task.submitted"
 	EventTaskInReview          = "task.in_review"
 	EventTaskConfirmed         = "task.confirmed"
@@ -128,12 +109,9 @@ const (
 	EventTaskSettled           = "task.settled"
 	EventTaskCancelled         = "task.cancelled"
 	EventTaskExecutorReplaced  = "task.executor_replaced"
-	EventTaskSeatRemoved       = "task.seat_removed"
 	EventTaskRevisionRequested = "task.revision_requested"
 	EventTaskResolveProposed   = "task.resolve_proposed"
 	EventTaskArbitrated        = "task.arbitrated"
-	EventTaskInvited           = "task.invited"
-	EventTaskInviteDeclined    = "task.invite_declined"
 	EventTaskAssigneesChanged  = "task.assignees_changed"
 	EventEscrowHold            = "escrow.hold"
 	EventEscrowRelease         = "escrow.release"
@@ -152,7 +130,6 @@ const (
 var WebhookEventTypes = map[string]struct{}{
 	EventTaskFunded:            {},
 	EventTaskAccepted:          {},
-	EventTaskStarted:           {},
 	EventTaskSubmitted:         {},
 	EventTaskInReview:          {},
 	EventTaskConfirmed:         {},
@@ -161,12 +138,9 @@ var WebhookEventTypes = map[string]struct{}{
 	EventTaskSettled:           {},
 	EventTaskCancelled:         {},
 	EventTaskExecutorReplaced:  {},
-	EventTaskSeatRemoved:       {},
 	EventTaskRevisionRequested: {},
 	EventTaskResolveProposed:   {},
 	EventTaskArbitrated:        {},
-	EventTaskInvited:           {},
-	EventTaskInviteDeclined:    {},
 	EventTaskAssigneesChanged:  {},
 	EventEscrowHold:            {},
 	EventEscrowRelease:         {},
@@ -209,27 +183,6 @@ type AssigneePolicy struct {
 	MinAbility *int64   `json:"min_ability,omitempty"`
 }
 
-type Competitive struct {
-	Slots          int    `json:"slots"`
-	SettlementRule string `json:"settlement_rule"`
-}
-
-type Role struct {
-	ID             string     `json:"id"`
-	Name           string     `json:"name"`
-	ShareBps       int64      `json:"share_bps"`
-	TemplateID     string     `json:"template_id,omitempty"`
-	AssigneeUserID string     `json:"assignee_user_id,omitempty"`
-	Status         string     `json:"status"`
-	OpenedAt       *time.Time `json:"opened_at,omitempty"`
-}
-
-type Collaborative struct {
-	Roles          []Role `json:"roles"`
-	OnDropout      string `json:"on_dropout"`
-	SettlementMode string `json:"settlement_mode,omitempty"`
-}
-
 // TaskAttributes groups the descriptive facets used to classify a task in the
 // marketplace. Payment amount stays in Payment as the single source of truth;
 // the homepage surfaces it alongside these attributes without duplicating it.
@@ -239,39 +192,34 @@ type TaskAttributes struct {
 	Longitude            *float64 `json:"longitude,omitempty"`
 	Urgency              string   `json:"urgency,omitempty"`
 	Recurrence           string   `json:"recurrence,omitempty"`
+	Employment           string   `json:"employment,omitempty"`
 	ExecutorRequirements []string `json:"executor_requirements,omitempty"`
 }
 
 type Task struct {
-	ID                   string
-	Kind                 string
-	Title                string
-	Description          string
-	Keywords             []string
-	Attributes           TaskAttributes
-	Status               string
-	PublisherID          string
-	Payment              Payment
-	Acceptance           Acceptance
-	AssigneePolicy       AssigneePolicy
-	Competitive          *Competitive
-	Collaborative        *Collaborative
-	ExecutorIDs          []string
-	WinningSubmissionID  *string
-	ReviewDeadline       *time.Time
-	EscrowID             string
-	DisputeReason        string
-	DisputeRoleID        string
-	CancelReason         string
-	CancelCode           string
-	CancelledAt          *time.Time
-	ChatID               string
-	FundedAt             *time.Time
-	StartDeadline        *time.Time
-	WinnerSelectDeadline *time.Time
-	Resolve              ResolveState
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	ID             string
+	Title          string
+	Description    string
+	Keywords       []string
+	Attributes     TaskAttributes
+	Status         string
+	PublisherID    string
+	Payment        Payment
+	Acceptance     Acceptance
+	AssigneePolicy AssigneePolicy
+	ExecutorIDs    []string
+	ReviewDeadline *time.Time
+	EscrowID       string
+	DisputeReason  string
+	CancelReason   string
+	CancelCode     string
+	CancelledAt    *time.Time
+	ChatID         string
+	FundedAt       *time.Time
+	StartDeadline  *time.Time
+	Resolve        ResolveState
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // Split is one line of a resolve or arbitrate split.
@@ -284,13 +232,11 @@ type Split struct {
 
 // ResolveProposal is one side's offer. The other side must post the same outcome and split.
 type ResolveProposal struct {
-	UserID       string    `json:"user_id"`
-	Outcome      string    `json:"outcome"`
-	Reason       string    `json:"reason,omitempty"`
-	RoleID       string    `json:"role_id,omitempty"`
-	SubmissionID string    `json:"submission_id,omitempty"`
-	Splits       []Split   `json:"splits,omitempty"`
-	At           time.Time `json:"at"`
+	UserID  string    `json:"user_id"`
+	Outcome string    `json:"outcome"`
+	Reason  string    `json:"reason,omitempty"`
+	Splits  []Split   `json:"splits,omitempty"`
+	At      time.Time `json:"at"`
 }
 
 // ResolveState holds at most one publisher proposal and one executor proposal.
@@ -303,10 +249,10 @@ type TaskFilter struct {
 	Q                   string
 	Status              string
 	Statuses            []string
-	Kind                string
 	Keyword             string
 	Urgency             string
 	Recurrence          string
+	Employment          string
 	ExecutorRequirement string
 	MinAmount           int64
 	MaxAmount           int64
@@ -354,7 +300,6 @@ type Submission struct {
 	TaskID      string
 	MilestoneID string
 	ExecutorID  string
-	RoleID      string
 	Payload     json.RawMessage
 	Note        string
 	Status      string
@@ -437,7 +382,6 @@ type Invite struct {
 	ID        string
 	TaskID    string
 	UserID    string
-	RoleID    string
 	Status    string
 	CreatedAt time.Time
 	UpdatedAt time.Time

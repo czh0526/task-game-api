@@ -71,22 +71,20 @@ var TaskSpec = EntitySpec{
 	Tables: []EntityTable{
 		{
 			Name: "tasks", Columns: []string{
-				"id", "kind", "title", "description", "keywords", "attributes", "status",
+				"id", "title", "description", "keywords", "attributes", "status",
 				"publisher_id", "payment_mode", "payment_amount", "payment_conditions",
 				"milestones", "acceptance_deadline", "acceptance_quality",
 				"acceptance_constraints", "review_hours", "assignee_policy",
-				"competitive", "collaborative", "executor_ids", "winning_submission_id",
-				"review_deadline", "escrow_id", "dispute_reason", "cancel_reason",
+				"executor_ids", "review_deadline", "escrow_id", "dispute_reason", "cancel_reason",
 				"cancel_code", "cancelled_at", "chat_id", "funded_at", "start_deadline",
-				"winner_select_deadline", "dispute_role_id", "resolve_json",
-				"max_revisions", "created_at", "updated_at",
+				"resolve_json", "max_revisions", "created_at", "updated_at",
 			},
 			Where: "id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
 		},
 		{
 			Name: "submissions", Columns: []string{
 				"id", "task_id", "milestone_id", "executor_id", "payload", "payload_ref", "note",
-				"role_id", "status", "created_at",
+				"status", "created_at",
 			},
 			Where: "task_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
 		},
@@ -106,7 +104,7 @@ var TaskSpec = EntitySpec{
 		},
 		{
 			Name: "invites", Columns: []string{
-				"id", "task_id", "user_id", "role_id", "status", "created_at", "updated_at",
+				"id", "task_id", "user_id", "status", "created_at", "updated_at",
 			},
 			Where: "task_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
 		},

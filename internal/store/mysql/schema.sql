@@ -36,7 +36,6 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS tasks (
     id VARCHAR(64) NOT NULL,
-    kind VARCHAR(32) NOT NULL,
     title TEXT NOT NULL,
     description MEDIUMTEXT NOT NULL,
     keywords TEXT NOT NULL,
@@ -52,10 +51,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     acceptance_constraints TEXT NOT NULL,
     review_hours BIGINT NOT NULL,
     assignee_policy TEXT NOT NULL,
-    competitive MEDIUMTEXT NULL,
-    collaborative MEDIUMTEXT NULL,
     executor_ids TEXT NOT NULL,
-    winning_submission_id VARCHAR(64) NULL,
     review_deadline VARCHAR(40) NULL,
     escrow_id VARCHAR(64) NOT NULL DEFAULT '',
     dispute_reason TEXT NOT NULL,
@@ -65,8 +61,6 @@ CREATE TABLE IF NOT EXISTS tasks (
     chat_id VARCHAR(64) NOT NULL DEFAULT '',
     funded_at VARCHAR(40) NULL,
     start_deadline VARCHAR(40) NULL,
-    winner_select_deadline VARCHAR(40) NULL,
-    dispute_role_id VARCHAR(64) NOT NULL DEFAULT '',
     resolve_json MEDIUMTEXT NOT NULL,
     max_revisions BIGINT NOT NULL DEFAULT 3,
     created_at VARCHAR(40) NOT NULL,
@@ -87,7 +81,6 @@ CREATE TABLE IF NOT EXISTS submissions (
     -- legacy readers. Reads prefer the ref.
     payload_ref VARCHAR(128) NOT NULL DEFAULT '',
     note TEXT NOT NULL,
-    role_id VARCHAR(64) NOT NULL DEFAULT '',
     status VARCHAR(32) NOT NULL DEFAULT 'current',
     created_at VARCHAR(40) NOT NULL,
     PRIMARY KEY (id),
@@ -165,7 +158,6 @@ CREATE TABLE IF NOT EXISTS invites (
     id VARCHAR(64) NOT NULL,
     task_id VARCHAR(64) NOT NULL,
     user_id VARCHAR(128) NOT NULL,
-    role_id VARCHAR(64) NOT NULL DEFAULT '',
     status VARCHAR(32) NOT NULL,
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL,

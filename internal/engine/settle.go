@@ -15,24 +15,20 @@ import (
 )
 
 type confirmInput struct {
-	Actor        string
-	TaskID       string
-	SubmissionID string
-	MilestoneID  string
-	RoleID       string
-	Auto         bool
+	Actor       string
+	TaskID      string
+	MilestoneID string
+	Auto        bool
 }
 
-// ConfirmTask settles in_review work. Competitive settlement is winner_take_all.
+// ConfirmTask settles in_review work by paying the single executor.
 // Milestone mode releases one milestone; the task stays active until every milestone is released.
 func (e *Engine) ConfirmTask(ctx context.Context, userID string, req *types.ConfirmTaskReq) (*types.Task, error) {
 	return call(e, ctx, userID, http.MethodPost, taskPath(req.TaskId, "confirm"), req.IdempotencyKey, req, func(ctx context.Context, r store.Repos) (*types.Task, error) {
 		return e.confirm(ctx, r, confirmInput{
-			Actor:        userID,
-			TaskID:       req.TaskId,
-			SubmissionID: req.SubmissionId,
-			MilestoneID:  req.MilestoneId,
-			RoleID:       req.RoleId,
+			Actor:       userID,
+			TaskID:      req.TaskId,
+			MilestoneID: req.MilestoneId,
 		})
 	})
 }
@@ -41,31 +37,6 @@ func (e *Engine) confirm(ctx context.Context, r store.Repos, in confirmInput) (*
 	t, err := loadTask(ctx, r, in.TaskID)
 	if err != nil {
 		return nil, err
-	}
-	if isPerSeatCollab(t) {
-		return e.confirmPerSeat(ctx, r, t, in)
-	}
-	if trim(in.RoleID) != "" {
-		return nil, biz.Invalid("role_id is only valid when settlement_mode is per_seat")
-	}
-	if isUnifiedCollab(t) && t.Status == model.StatusOpen {
-		if in.Auto {
-			return nil, errAutoDeferred
-		}
-		return nil, biz.Conflict("task has not started")
-	}
-	if isUnifiedCollab(t) && t.Status == model.StatusActive {
-		if in.Auto {
-			return nil, errAutoDeferred
-		}
-		subs, err := r.Submissions().ListByTask(ctx, t.ID)
-		if err != nil {
-			return nil, err
-		}
-		if err := ensureUnifiedReady(t, subs, ""); err != nil {
-			return nil, err
-		}
-		t.Status = model.StatusInReview
 	}
 	if t.Status != model.StatusInReview {
 		if in.Auto {
@@ -124,21 +95,9 @@ func (e *Engine) confirm(ctx context.Context, r store.Repos, in confirmInput) (*
 		}
 		return nil, biz.Conflict("task has no submission to confirm")
 	}
-	if isUnifiedCollab(t) {
-		markSubmittedSeats(&t, relevant)
-		if err := ensureUnifiedReady(t, relevant, milestoneID); err != nil {
-			if in.Auto {
-				return nil, errAutoDeferred
-			}
-			return nil, err
-		}
-	}
-	chosen, err := chooseSubmission(t, relevant, trim(in.SubmissionID), in.Auto)
-	if err != nil {
-		return nil, err
-	}
+	chosen := &relevant[0]
 
-	pays, refund, scoreUsers, err := e.planPayout(t, pool, chosen)
+	pays, refund, scoreUsers, err := e.planPayout(t, pool)
 	if err != nil {
 		if in.Auto {
 			var be *biz.Error
@@ -210,18 +169,6 @@ func (e *Engine) confirm(ctx context.Context, r store.Repos, in confirmInput) (*
 	}
 	if fully {
 		t.Status = model.StatusSettled
-		if isUnifiedCollab(t) && t.Collaborative != nil {
-			for i := range t.Collaborative.Roles {
-				role := &t.Collaborative.Roles[i]
-				if role.Status == model.RoleFilled || role.Status == model.RoleSubmitted {
-					role.Status = model.RoleSettled
-				}
-			}
-		}
-		if chosen != nil {
-			win := chosen.ID
-			t.WinningSubmissionID = &win
-		}
 	} else {
 		t.Status = model.StatusActive
 	}
@@ -307,66 +254,11 @@ func pickMilestone(t model.Task, milestoneID string, auto bool) (int, string, er
 	return idx, milestoneID, nil
 }
 
-func chooseSubmission(t model.Task, relevant []model.Submission, submissionID string, auto bool) (*model.Submission, error) {
-	if t.Kind == model.KindCompetitive && submissionID == "" {
-		if len(relevant) != 1 {
-			if auto {
-				return nil, errAutoDeferred
-			}
-			ids := make([]string, len(relevant))
-			for i, s := range relevant {
-				ids[i] = s.ID
-			}
-			return nil, biz.Invalid("submission_id is required when multiple submissions exist: " + strings.Join(ids, ", "))
-		}
-		submissionID = relevant[0].ID
+// planPayout pays the task's single executor the whole pool.
+func (e *Engine) planPayout(t model.Task, pool int64) ([]payout, int64, []string, error) {
+	if len(t.ExecutorIDs) != 1 {
+		return nil, 0, nil, biz.Conflict("task has no single executor")
 	}
-	if submissionID != "" {
-		for i := range relevant {
-			if relevant[i].ID == submissionID {
-				return &relevant[i], nil
-			}
-		}
-		return nil, biz.Invalid("submission_id does not match a submission on this task")
-	}
-	if len(relevant) == 1 {
-		return &relevant[0], nil
-	}
-	return &relevant[0], nil
-}
-
-func (e *Engine) planPayout(t model.Task, pool int64, chosen *model.Submission) ([]payout, int64, []string, error) {
-	switch t.Kind {
-	case model.KindExclusive:
-		if len(t.ExecutorIDs) != 1 {
-			return nil, 0, nil, biz.Conflict("exclusive task has no single executor")
-		}
-		uid := t.ExecutorIDs[0]
-		return []payout{{UserID: uid, Amount: pool}}, 0, []string{uid}, nil
-	case model.KindCompetitive:
-		if chosen == nil {
-			return nil, 0, nil, biz.Invalid("submission_id is required")
-		}
-		if !contains(t.ExecutorIDs, chosen.ExecutorID) {
-			return nil, 0, nil, biz.Conflict("winning submission has no executor")
-		}
-		// Locked rule: competitive.settlement_rule = winner_take_all.
-		return []payout{{UserID: chosen.ExecutorID, Amount: pool}}, 0, []string{chosen.ExecutorID}, nil
-	case model.KindCollaborative:
-		filled := settlingRoles(t)
-		if len(filled) == 0 {
-			return nil, 0, nil, biz.Conflict("no filled seats to settle")
-		}
-		pays, refund, err := splitBps(pool, filled)
-		if err != nil {
-			return nil, 0, nil, err
-		}
-		users := make([]string, 0, len(filled))
-		for _, role := range filled {
-			users = append(users, role.AssigneeUserID)
-		}
-		return pays, refund, users, nil
-	default:
-		return nil, 0, nil, biz.Conflict("unknown task kind")
-	}
+	uid := t.ExecutorIDs[0]
+	return []payout{{UserID: uid, Amount: pool}}, 0, []string{uid}, nil
 }

@@ -6,8 +6,6 @@
 /** Simulated credits in the smallest unit. The wire format is a JSON number. */
 export type MoneyAmount = number;
 
-export type TaskKind = "exclusive" | "competitive" | "collaborative";
-
 export type TaskStatus =
   | "draft"
   | "open"
@@ -25,20 +23,11 @@ export type EscrowEntryType = "hold" | "release" | "refund" | "freeze" | "unfree
 
 export type MilestoneStatus = "pending" | "submitted" | "released" | "disputed";
 
-export type RoleStatus = "open" | "filled" | "dropped" | "submitted" | "settled" | "refunded" | "disputed";
-
 export type SubmissionStatus = "current" | "superseded";
 
 export type ResolutionOutcome = "pay_executor" | "refund_publisher" | "split";
 
 export type InviteStatus = "pending" | "accepted" | "declined";
-
-export type SettlementRule = "winner_take_all";
-
-/** Collaborative create-time settlement. Omitted means `unified`. */
-export type SettlementMode = "per_seat" | "unified";
-
-export type DropoutRule = "replace";
 
 export type PaymentCondition = "on_accept" | "on_milestone_pass" | "on_final_confirm";
 
@@ -47,7 +36,6 @@ export type MessageType = "text" | "sticker" | "attachment_ref";
 export type WebhookEventType =
   | "task.funded"
   | "task.accepted"
-  | "task.started"
   | "task.submitted"
   | "task.in_review"
   | "task.confirmed"
@@ -56,12 +44,9 @@ export type WebhookEventType =
   | "task.settled"
   | "task.cancelled"
   | "task.executor_replaced"
-  | "task.seat_removed"
   | "task.revision_requested"
   | "task.resolve_proposed"
   | "task.arbitrated"
-  | "task.invited"
-  | "task.invite_declined"
   | "task.assignees_changed"
   | "escrow.hold"
   | "escrow.release"
@@ -88,39 +73,6 @@ export interface AssigneePolicy {
   min_ability?: number;
 }
 
-export interface CollaborativeRole {
-  /**
-   * Template id on create. Seat id on a task.
-   * Omitted quantity, or quantity 1, keeps this id.
-   * quantity N becomes `{id}_1` .. `{id}_N` (1-based). accept and dropout use the seat id.
-   */
-  id: string;
-  name: string;
-  /**
-   * Create input only. Seats to materialize. Omitted means 1.
-   * Not returned on task seats, and it does not multiply share_bps.
-   */
-  quantity?: number;
-  /**
-   * On create, the template total. Template totals must sum to 10000.
-   * The server gives each seat floor(share_bps / quantity), then adds 1 to each of the
-   * last (share_bps mod quantity) seats.
-   * On a task, this is that seat's share after the split. Settlement uses the seat shares.
-   */
-  share_bps: number;
-  /** Server-assigned on materialized seats. The template id from create. */
-  template_id?: string;
-  assignee_user_id?: string | null;
-  /**
-   * Server-assigned. `submitted` is awaiting confirm.
-   * `settled` was paid. `refunded` returned that share to the publisher.
-   * Dropout replace sets the seat back to `open`.
-   */
-  status?: RoleStatus;
-  /** When an open per_seat seat auto-refunds. */
-  refund_deadline?: string | null;
-}
-
 export interface Payment {
   mode: PaymentMode;
   amount: MoneyAmount;
@@ -139,29 +91,9 @@ export interface Acceptance {
   max_revisions?: number;
 }
 
-export interface CompetitiveSettings {
-  slots: number;
-  settlement_rule?: SettlementRule;
-}
-
-export interface CollaborativeSettings {
-  /**
-   * Create: role templates. Response: materialized seats.
-   * share_bps is the template total on the way in and the seat share on the way out.
-   * With quantity omitted or 1, those are the same number.
-   */
-  roles: CollaborativeRole[];
-  on_dropout?: DropoutRule;
-  /**
-   * Chosen at create time. Omitted means `unified`, including tasks stored before the field existed.
-   * `unified` fills seats while open, then the publisher calls `startTask`, then one confirm splits the pool.
-   * `per_seat` lets each filled seat submit and settle on its own.
-   */
-  settlement_mode?: SettlementMode;
-}
-
 export type TaskUrgency = "within_3_days" | "within_week" | "other";
 export type TaskRecurrence = "one_time" | "daily" | "weekly" | "monthly";
+export type TaskEmployment = "full_time" | "part_time" | "hourly" | "piece_rate" | "other";
 
 export interface TaskAttributes {
   /** Where the task happens, e.g. remote or a city. */
@@ -174,12 +106,13 @@ export interface TaskAttributes {
   urgency?: TaskUrgency;
   /** One-off task or a repeating schedule. Defaults to one_time. */
   recurrence?: TaskRecurrence;
+  /** Employment type: full-time, part-time, hourly, piece-rate or other. */
+  employment?: TaskEmployment;
   /** Tags describing the desired completer, e.g. human, agent, experienced. */
   executor_requirements?: string[];
 }
 
 export interface TaskCreate {
-  kind: TaskKind;
   title: string;
   description: string;
   /** Free-form tags used to categorize tasks on the homepage. */
@@ -189,8 +122,6 @@ export interface TaskCreate {
   payment: Payment;
   acceptance: Acceptance;
   assignee_policy: AssigneePolicy;
-  competitive?: CompetitiveSettings;
-  collaborative?: CollaborativeSettings;
 }
 
 export interface EscrowEntry {
@@ -212,7 +143,6 @@ export interface EscrowAccount {
 export interface Submission {
   id: string;
   executor_id: string;
-  role_id?: string | null;
   milestone_id?: string | null;
   payload: Record<string, unknown>;
   note?: string;
@@ -231,8 +161,6 @@ export interface ResolveProposal {
   side: "publisher" | "executor";
   outcome: ResolutionOutcome;
   reason?: string;
-  role_id?: string;
-  submission_id?: string;
   splits?: SplitLine[];
   created_at: string;
 }
@@ -242,16 +170,13 @@ export interface Task extends TaskCreate {
   status: TaskStatus;
   publisher_id: string;
   executor_ids?: string[];
-  winning_submission_id?: string | null;
   review_deadline?: string | null;
   open_deadline?: string | null;
   start_deadline?: string | null;
-  winner_select_deadline?: string | null;
   chat_id?: string | null;
   cancel_reason?: string | null;
   cancel_code?: string | null;
   cancelled_at?: string | null;
-  dispute_role_id?: string | null;
   resolve_proposals?: ResolveProposal[];
   submissions?: Submission[];
   escrow?: EscrowAccount;
@@ -270,11 +195,12 @@ export interface ListTasksQuery {
   /** Full-text search over title, description and keywords. */
   q?: string;
   status?: TaskStatus;
-  kind?: TaskKind;
   /** Return tasks carrying this exact keyword. */
   keyword?: string;
   urgency?: TaskUrgency;
   recurrence?: TaskRecurrence;
+  /** Return tasks with this employment type (full_time, part_time, hourly, piece_rate or other). */
+  employment?: TaskEmployment;
   /** Return tasks requiring this completer tag (e.g. agent, experienced). */
   executor_requirement?: string;
   min_amount?: number;
@@ -293,38 +219,19 @@ export interface ListTasksQuery {
   assignable?: "me";
 }
 
-export interface AcceptTaskBody {
-  /**
-   * Required when the task is collaborative.
-   * The materialized seat id (`design`, or `writer_1` when quantity is greater than 1).
-   */
-  role_id?: string;
-}
-
 export interface SubmissionCreate {
   payload: Record<string, unknown>;
   milestone_id?: string;
   note?: string;
 }
 
+/** Milestone mode releases one milestone; omit for a one-shot task. */
 export interface ConfirmTaskBody {
-  /**
-   * Required for competitive tasks once more than one submission exists.
-   * Selects the winner under winner_take_all.
-   */
-  submission_id?: string;
   milestone_id?: string;
-  /**
-   * Seat id when `settlement_mode` is `per_seat`.
-   * Confirms that submitted seat, or refunds that open seat.
-   */
-  role_id?: string;
 }
 
 export interface DisputeTaskBody {
   reason: string;
-  /** per_seat: the submitted seat to freeze. Required when more than one seat is submitted. */
-  role_id?: string;
 }
 
 export interface CancelTaskBody {
@@ -333,22 +240,16 @@ export interface CancelTaskBody {
 
 export interface ReviseTaskBody {
   reason: string;
-  role_id?: string;
-  submission_id?: string;
 }
 
 export interface ResolutionBody {
   outcome: ResolutionOutcome;
   reason?: string;
-  role_id?: string;
-  submission_id?: string;
   splits?: SplitLine[];
 }
 
 export interface InviteUsersBody {
   user_ids: string[];
-  /** Collaborative seat to invite to. Omit for a task-level invitation. */
-  role_id?: string;
 }
 
 /** Replaces the whole specific-policy assignee list. Open tasks only. */
@@ -360,8 +261,6 @@ export interface Invite {
   id: string;
   task_id: string;
   user_id: string;
-  /** Bound collaborative seat, empty for task-level invitations. */
-  role_id?: string;
   status: InviteStatus;
   created_at: string;
   updated_at: string;

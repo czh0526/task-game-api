@@ -199,7 +199,7 @@ shardctl rollback -driver mysql -entity user -control "<control-dsn>" \
 
 实测证据：
 
-- 脚本骨架：`bash scripts/drill-mysql.sh --keep` 完整通过；smoke 覆盖 exclusive / competitive / collaborative / quantity / per_seat / workflow / milestone / friends / profile；`shardctl backfill` 写入三域目录（message 16/10/8，user 7/9/7，task 13 条等）。
+- 脚本骨架：`bash scripts/drill-mysql.sh --keep` 完整通过；smoke 覆盖 basic / workflow / milestone / friends / profile；`shardctl backfill` 写入三域目录（message 16/10/8，user 7/9/7，task 13 条等）。
 - 选定 shard 0 的真实会话 `cht_01a8baeaceab13a9e5c7d5f1`（3 条消息、1 个阅读游标），执行 `plan → copy → verify → cutover`：目录从 shard 0 翻到 3，消息与游标复制并被 verify 校验，源行清理。
 - 切流后：`last_read_rowid` 从 4 重建为 2，`cursor-bump` 升 epoch 到 1；grown 拓扑下从 8891 读到 3 条历史消息，向 8891 发的新消息 `msg_b2598ac1e0063c5710b65631` 只存在于 shard 3 的 `messages` 表。
 - 跨进程 SSE：在 8892 订阅 `/v1/events/stream`，8891 发消息后收到 `event: signal`，data 为 `type=chat.message` 且 chat_id/message_id 正确。

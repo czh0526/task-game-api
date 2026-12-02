@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
-	"strings"
 	"time"
 
 	"taskgame/internal/biz"
@@ -15,7 +14,7 @@ import (
 	"taskgame/internal/types"
 )
 
-// CancelTask closes a task that has not started review, or refunds unfinished per-seat work.
+// CancelTask closes a task that has not started review and refunds the escrow.
 func (e *Engine) CancelTask(ctx context.Context, userID string, req *types.CancelTaskReq) (*types.Task, error) {
 	return call(e, ctx, userID, http.MethodPost, taskPath(req.TaskId, "cancel"), req.IdempotencyKey, req, func(ctx context.Context, r store.Repos) (*types.Task, error) {
 		reason := trim(req.Reason)
@@ -48,9 +47,6 @@ func (e *Engine) CancelTask(ctx context.Context, userID string, req *types.Cance
 			if len(subs) == 0 {
 				return e.cancelRefundAll(ctx, r, t, "", reason)
 			}
-			if isPerSeatCollab(t) {
-				return e.cancelPerSeatRemainder(ctx, r, t, reason)
-			}
 			return nil, biz.Conflict("work has started; use revise, confirm, or dispute")
 		default:
 			return nil, biz.Conflict("task cannot be cancelled")
@@ -79,7 +75,7 @@ func (e *Engine) ReviseTask(ctx context.Context, userID string, req *types.Revis
 		if err != nil {
 			return nil, err
 		}
-		target, seatIdx, err := pickRevision(t, subs, trim(req.RoleId), trim(req.SubmissionId))
+		target, err := pickRevision(t, subs)
 		if err != nil {
 			return nil, err
 		}
@@ -87,19 +83,15 @@ func (e *Engine) ReviseTask(ctx context.Context, userID string, req *types.Revis
 		if maxRev <= 0 {
 			maxRev = defaultMaxRevisions
 		}
-		roleID := target.RoleID
-		if seatIdx >= 0 {
-			roleID = t.Collaborative.Roles[seatIdx].ID
-		}
-		if revisionCount(subs, t.Kind, roleID, target.ExecutorID) >= maxRev {
+		if revisionCount(subs, target.ExecutorID) >= maxRev {
 			return nil, biz.Conflict("revision limit reached; confirm or dispute")
 		}
-		if err := r.Submissions().MarkStatus(ctx, target.ID, model.SubmissionSuperseded); err != nil {
+		if err := r.Submissions().MarkStatus(ctx, target.ID, submissionStatusSuperseded); err != nil {
 			return nil, err
 		}
 		for i := range subs {
 			if subs[i].ID == target.ID {
-				subs[i].Status = model.SubmissionSuperseded
+				subs[i].Status = submissionStatusSuperseded
 			}
 		}
 		if target.MilestoneID != "" {
@@ -108,18 +100,8 @@ func (e *Engine) ReviseTask(ctx context.Context, userID string, req *types.Revis
 				t.Payment.Milestones[idx].Status = model.MilestonePending
 			}
 		}
-		if seatIdx >= 0 {
-			t.Collaborative.Roles[seatIdx].Status = model.RoleFilled
-			e.syncCollaborativeProgress(&t)
-		} else if t.Kind == model.KindCompetitive {
-			if len(currentSubmissions(subs)) == 0 {
-				t.Status = model.StatusActive
-				clearReview(&t)
-			}
-		} else {
-			t.Status = model.StatusActive
-			clearReview(&t)
-		}
+		t.Status = model.StatusActive
+		clearReview(&t)
 		t.UpdatedAt = e.now()
 		if err := r.Tasks().Update(ctx, t); err != nil {
 			return nil, err
@@ -129,9 +111,6 @@ func (e *Engine) ReviseTask(ctx context.Context, userID string, req *types.Revis
 			return nil, err
 		}
 		data := map[string]any{"task": dto, "submission_id": target.ID, "reason": reason}
-		if roleID != "" {
-			data["role_id"] = roleID
-		}
 		if err := e.emit(ctx, r, parties(t), model.EventTaskRevisionRequested, data); err != nil {
 			return nil, err
 		}
@@ -157,15 +136,12 @@ func (e *Engine) ResolveTask(ctx context.Context, userID string, req *types.Reso
 		if err != nil {
 			return nil, err
 		}
-		proposal, pays, err := e.normalizeOutcome(t, req.Outcome, trim(req.Reason), trim(req.RoleId), trim(req.SubmissionId), req.Splits, false, pot)
+		proposal, pays, err := e.normalizeOutcome(t, req.Outcome, trim(req.Reason), req.Splits, false, pot)
 		if err != nil {
 			return nil, err
 		}
 		proposal.UserID = userID
 		proposal.At = e.now()
-		if t.DisputeRoleID != "" {
-			proposal.RoleID = t.DisputeRoleID
-		}
 		other := t.Resolve.Executor
 		if side == "executor" {
 			other = t.Resolve.Publisher
@@ -200,8 +176,7 @@ func (e *Engine) ResolveTask(ctx context.Context, userID string, req *types.Reso
 			return dto, nil
 		}
 		return e.applyDisputeOutcome(ctx, r, t, outcomeInput{
-			Outcome: proposal.Outcome, Reason: proposal.Reason, RoleID: proposal.RoleID,
-			SubmissionID: proposal.SubmissionID, Pays: pays, Via: "resolve",
+			Outcome: proposal.Outcome, Reason: proposal.Reason, Pays: pays, Via: "resolve",
 		})
 	})
 }
@@ -227,111 +202,14 @@ func (e *Engine) ArbitrateTask(ctx context.Context, userID string, req *types.Ar
 		if err != nil {
 			return nil, err
 		}
-		proposal, pays, err := e.normalizeOutcome(t, req.Outcome, reason, trim(req.RoleId), trim(req.SubmissionId), req.Splits, true, pot)
+		proposal, pays, err := e.normalizeOutcome(t, req.Outcome, reason, req.Splits, true, pot)
 		if err != nil {
 			return nil, err
 		}
-		if t.DisputeRoleID != "" {
-			proposal.RoleID = t.DisputeRoleID
-		}
 		return e.applyDisputeOutcome(ctx, r, t, outcomeInput{
-			Outcome: proposal.Outcome, Reason: reason, RoleID: proposal.RoleID,
-			SubmissionID: proposal.SubmissionID, Pays: pays, Via: "arbitrate", Actor: userID,
+			Outcome: proposal.Outcome, Reason: reason, Pays: pays, Via: "arbitrate", Actor: userID,
 		})
 	})
-}
-
-func (e *Engine) disputeSeat(ctx context.Context, r store.Repos, t model.Task, userID, reason, roleID string) (*types.Task, error) {
-	if t.Collaborative == nil {
-		return nil, biz.Conflict("task is missing collaborative settings")
-	}
-	if t.Status != model.StatusActive && t.Status != model.StatusInReview {
-		return nil, biz.Conflict("task is not in review")
-	}
-	if t.DisputeRoleID != "" {
-		return nil, biz.Conflict("a seat is already disputed")
-	}
-	if t.EscrowID == "" {
-		return nil, biz.Conflict("task has no escrow")
-	}
-	var submitted []int
-	for i, role := range t.Collaborative.Roles {
-		if role.Status == model.RoleSubmitted {
-			submitted = append(submitted, i)
-		}
-	}
-	idx := -1
-	if roleID == "" {
-		if len(submitted) != 1 {
-			if len(submitted) == 0 {
-				return nil, biz.Conflict("task is not in review")
-			}
-			ids := make([]string, len(submitted))
-			for i, n := range submitted {
-				ids[i] = t.Collaborative.Roles[n].ID
-			}
-			return nil, biz.Invalid("role_id is required when multiple seats are awaiting confirmation: " + strings.Join(ids, ", "))
-		}
-		idx = submitted[0]
-	} else {
-		idx = seatIndex(t, roleID)
-		if idx < 0 {
-			return nil, biz.Invalid("unknown role_id")
-		}
-		if t.Collaborative.Roles[idx].Status != model.RoleSubmitted {
-			return nil, biz.Conflict("seat is not awaiting review")
-		}
-	}
-	role := &t.Collaborative.Roles[idx]
-	if userID != t.PublisherID && role.AssigneeUserID != userID {
-		return nil, biz.Forbidden("only the publisher or that seat's executor can dispute")
-	}
-	acc, err := r.Escrow().LockByTask(ctx, t.ID)
-	if err != nil {
-		return nil, err
-	}
-	if acc.Frozen > 0 {
-		return nil, biz.Conflict("escrow is already frozen")
-	}
-	amount, err := seatPayoutAmount(t.Payment.Amount, t.Collaborative.Roles, role.ID)
-	if err != nil {
-		return nil, err
-	}
-	if amount > acc.Held {
-		return nil, biz.Conflict("escrow hold is below the release amount")
-	}
-	now := e.now()
-	if amount > 0 {
-		entry := model.EscrowEntry{
-			ID: id.New("ent_"), EscrowID: acc.ID, Type: model.EscrowFreeze, Amount: amount, CreatedAt: now,
-		}
-		if err := r.Escrow().InsertEntry(ctx, entry); err != nil {
-			return nil, err
-		}
-		acc.Frozen = amount
-		if err := saveEscrow(ctx, r, acc); err != nil {
-			return nil, err
-		}
-	}
-	role.Status = model.RoleDisputed
-	t.DisputeRoleID = role.ID
-	t.DisputeReason = reason
-	t.Resolve = model.ResolveState{}
-	e.syncCollaborativeProgress(&t)
-	t.UpdatedAt = now
-	if err := r.Tasks().Update(ctx, t); err != nil {
-		return nil, err
-	}
-	dto, err := e.dto(ctx, r, t)
-	if err != nil {
-		return nil, err
-	}
-	if err := e.emit(ctx, r, parties(t), model.EventTaskDisputed, map[string]any{
-		"task": dto, "reason": reason, "role_id": role.ID,
-	}); err != nil {
-		return nil, err
-	}
-	return dto, nil
 }
 
 func (e *Engine) markCancelled(ctx context.Context, r store.Repos, t model.Task, code, reason string, refund *model.EscrowEntry) (*types.Task, error) {
@@ -341,7 +219,6 @@ func (e *Engine) markCancelled(ctx context.Context, r store.Repos, t model.Task,
 	t.CancelCode = code
 	t.CancelledAt = &now
 	clearReview(&t)
-	t.StartDeadline = nil
 	t.UpdatedAt = now
 	if err := r.Tasks().Update(ctx, t); err != nil {
 		return nil, err
@@ -369,7 +246,7 @@ func (e *Engine) markCancelled(ctx context.Context, r store.Repos, t model.Task,
 }
 
 func (e *Engine) cancelRefundAll(ctx context.Context, r store.Repos, t model.Task, code, reason string) (*types.Task, error) {
-	if t.DisputeRoleID != "" || t.Status == model.StatusDisputed {
+	if t.Status == model.StatusDisputed {
 		return nil, biz.Conflict("task is disputed; use arbitrate or mutual resolve")
 	}
 	var refund *model.EscrowEntry
@@ -393,152 +270,15 @@ func (e *Engine) cancelRefundAll(ctx context.Context, r store.Repos, t model.Tas
 			return nil, err
 		}
 	}
-	if t.Collaborative != nil {
-		for i := range t.Collaborative.Roles {
-			role := &t.Collaborative.Roles[i]
-			if role.Status == model.RoleSettled || role.Status == model.RoleRefunded || role.Status == model.RoleRemoved {
-				continue
-			}
-			role.Status = model.RoleRefunded
-		}
-	}
 	if err := e.zeroExecutors(ctx, r, t); err != nil {
 		return nil, err
 	}
 	return e.markCancelled(ctx, r, t, code, reason, refund)
 }
 
-func (e *Engine) cancelPerSeatRemainder(ctx context.Context, r store.Repos, t model.Task, reason string) (*types.Task, error) {
-	if t.Collaborative == nil {
-		return nil, biz.Conflict("task is missing collaborative settings")
-	}
-	if t.EscrowID == "" {
-		return nil, biz.Conflict("task has no escrow")
-	}
-	acc, err := r.Escrow().LockByTask(ctx, t.ID)
-	if err != nil {
-		return nil, err
-	}
-	if acc.Frozen > 0 && t.DisputeRoleID == "" {
-		return nil, biz.Conflict("escrow is frozen")
-	}
-	type unfinished struct {
-		index int
-		user  string
-	}
-	var seats []unfinished
-	blocked := false
-	for i, role := range t.Collaborative.Roles {
-		switch role.Status {
-		case model.RoleOpen, model.RoleDropped, "":
-			seats = append(seats, unfinished{index: i})
-		case model.RoleFilled:
-			seats = append(seats, unfinished{index: i, user: role.AssigneeUserID})
-		case model.RoleSubmitted, model.RoleDisputed:
-			blocked = true
-		case model.RoleRemoved:
-			// Tombstone: its share was already refunded when the seat was removed.
-		}
-	}
-	if len(seats) == 0 {
-		if blocked {
-			return nil, biz.Conflict("submitted seats cannot be cancelled; confirm, revise, or dispute")
-		}
-		return nil, biz.Conflict("task cannot be cancelled")
-	}
-	now := e.now()
-	var refunds []model.EscrowEntry
-	for _, seat := range seats {
-		role := &t.Collaborative.Roles[seat.index]
-		amount, err := seatPayoutAmount(t.Payment.Amount, t.Collaborative.Roles, role.ID)
-		if err != nil {
-			return nil, err
-		}
-		if amount > spendable(acc, t) {
-			return nil, biz.Conflict("escrow hold is below the release amount")
-		}
-		if amount > 0 {
-			ent, err := e.creditEscrow(ctx, r, &acc, t.PublisherID, amount, model.EscrowRefund, now)
-			if err != nil {
-				return nil, err
-			}
-			refunds = append(refunds, ent)
-		}
-		role.Status = model.RoleRefunded
-		if seat.user != "" {
-			if err := e.recordScore(ctx, r, seat.user, t.ID, scoreReasonDropout, 0, 0); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err := saveEscrow(ctx, r, acc); err != nil {
-		return nil, err
-	}
-	terminal := true
-	anySettled := false
-	for _, role := range t.Collaborative.Roles {
-		switch role.Status {
-		case model.RoleSettled:
-			anySettled = true
-		case model.RoleRefunded, model.RoleRemoved:
-		default:
-			terminal = false
-		}
-	}
-	if terminal {
-		if anySettled {
-			t.Status = model.StatusSettled
-			clearReview(&t)
-		} else {
-			t.Status = model.StatusCancelled
-			t.CancelReason = reason
-			t.CancelledAt = &now
-			clearReview(&t)
-			t.StartDeadline = nil
-		}
-	} else {
-		e.syncCollaborativeProgress(&t)
-	}
-	t.UpdatedAt = now
-	if err := r.Tasks().Update(ctx, t); err != nil {
-		return nil, err
-	}
-	dto, err := e.dto(ctx, r, t)
-	if err != nil {
-		return nil, err
-	}
-	for _, ent := range refunds {
-		if err := e.emit(ctx, r, parties(t), model.EventEscrowRefund, map[string]any{"task": dto, "entry": toEntry(ent)}); err != nil {
-			return nil, err
-		}
-	}
-	switch t.Status {
-	case model.StatusCancelled:
-		if err := e.emit(ctx, r, parties(t), model.EventTaskCancelled, map[string]any{"task": dto, "reason": reason}); err != nil {
-			return nil, err
-		}
-	case model.StatusSettled:
-		if err := e.emit(ctx, r, parties(t), model.EventTaskSettled, map[string]any{"task": dto}); err != nil {
-			return nil, err
-		}
-		if err := e.scorePublisherIfNeeded(ctx, r, t, nil); err != nil {
-			return nil, err
-		}
-	}
-	return dto, nil
-}
-
 func (e *Engine) zeroExecutors(ctx context.Context, r store.Repos, t model.Task) error {
-	ids := append([]string{}, t.ExecutorIDs...)
-	if t.Collaborative != nil {
-		for _, role := range t.Collaborative.Roles {
-			if role.AssigneeUserID != "" {
-				ids = append(ids, role.AssigneeUserID)
-			}
-		}
-	}
-	for _, uid := range dedupe(ids) {
-		if err := e.recordScore(ctx, r, uid, t.ID, scoreReasonDropout, 0, 0); err != nil {
+	for _, uid := range dedupe(t.ExecutorIDs) {
+		if err := e.recordScore(ctx, r, uid, t.ID, scoreReasonCancel, 0, 0); err != nil {
 			return err
 		}
 	}
@@ -546,13 +286,11 @@ func (e *Engine) zeroExecutors(ctx context.Context, r store.Repos, t model.Task)
 }
 
 type outcomeInput struct {
-	Outcome      string
-	Reason       string
-	RoleID       string
-	SubmissionID string
-	Pays         []payout
-	Via          string
-	Actor        string
+	Outcome string
+	Reason  string
+	Pays    []payout
+	Via     string
+	Actor   string
 }
 
 func (e *Engine) applyDisputeOutcome(ctx context.Context, r store.Repos, t model.Task, in outcomeInput) (*types.Task, error) {
@@ -564,32 +302,13 @@ func (e *Engine) applyDisputeOutcome(ctx context.Context, r store.Repos, t model
 		return nil, err
 	}
 	pot := acc.Frozen
-	if pot == 0 && acc.Held > 0 && t.DisputeRoleID == "" {
+	if pot == 0 && acc.Held > 0 {
 		pot = acc.Held
-	}
-	seatIdx := -1
-	if t.DisputeRoleID != "" {
-		seatIdx = seatIndex(t, t.DisputeRoleID)
-		if seatIdx < 0 {
-			return nil, biz.Conflict("disputed seat is missing")
-		}
-		share, err := seatPayoutAmount(t.Payment.Amount, t.Collaborative.Roles, t.DisputeRoleID)
-		if err != nil {
-			return nil, err
-		}
-		pot = share
-		if acc.Frozen < pot {
-			return nil, biz.Conflict("frozen amount is below the disputed seat")
-		}
 	}
 	now := e.now()
 	var unfrozen *model.EscrowEntry
 	if acc.Frozen > 0 {
-		amount := acc.Frozen
-		if t.DisputeRoleID != "" {
-			amount = pot
-		}
-		ent, err := e.unfreeze(ctx, r, &acc, amount, now)
+		ent, err := e.unfreeze(ctx, r, &acc, acc.Frozen, now)
 		if err != nil {
 			return nil, err
 		}
@@ -599,14 +318,12 @@ func (e *Engine) applyDisputeOutcome(ctx context.Context, r store.Repos, t model
 	}
 	var releases, refunds []model.EscrowEntry
 	var paid []string
-	var winner string
 	switch in.Outcome {
 	case model.OutcomePayExecutor:
-		pays, win, err := e.payPlan(ctx, r, t, pot, in.SubmissionID, seatIdx)
+		pays, err := e.payPlan(t, pot)
 		if err != nil {
 			return nil, err
 		}
-		winner = win
 		releases, paid, err = e.creditPays(ctx, r, t, &acc, pays, now)
 		if err != nil {
 			return nil, err
@@ -634,33 +351,8 @@ func (e *Engine) applyDisputeOutcome(ctx context.Context, r store.Repos, t model
 		return nil, err
 	}
 	paidSomeone := len(paid) > 0
-	if seatIdx >= 0 {
-		if paidSomeone {
-			t.Collaborative.Roles[seatIdx].Status = model.RoleSettled
-		} else {
-			t.Collaborative.Roles[seatIdx].Status = model.RoleRefunded
-		}
-		t.DisputeRoleID = ""
-		t.DisputeReason = ""
-		t.Resolve = model.ResolveState{}
-		e.syncCollaborativeProgress(&t)
-	} else if paidSomeone || in.Outcome == model.OutcomePayExecutor {
-		if isUnifiedCollab(t) && t.Collaborative != nil {
-			for i := range t.Collaborative.Roles {
-				role := &t.Collaborative.Roles[i]
-				if role.Status == model.RoleFilled || role.Status == model.RoleSubmitted || role.Status == model.RoleDisputed {
-					role.Status = model.RoleSettled
-				}
-			}
-		}
+	if paidSomeone || in.Outcome == model.OutcomePayExecutor {
 		t.Status = model.StatusSettled
-		if winner != "" {
-			t.WinningSubmissionID = &winner
-		}
-		clearReview(&t)
-		t.DisputeRoleID = ""
-		t.DisputeReason = ""
-		t.Resolve = model.ResolveState{}
 	} else {
 		t.Status = model.StatusCancelled
 		t.CancelReason = in.Reason
@@ -669,11 +361,10 @@ func (e *Engine) applyDisputeOutcome(ctx context.Context, r store.Repos, t model
 		}
 		t.CancelCode = in.Outcome
 		t.CancelledAt = &now
-		clearReview(&t)
-		t.DisputeRoleID = ""
-		t.DisputeReason = ""
-		t.Resolve = model.ResolveState{}
 	}
+	t.DisputeReason = ""
+	t.Resolve = model.ResolveState{}
+	clearReview(&t)
 	t.UpdatedAt = now
 	if err := r.Tasks().Update(ctx, t); err != nil {
 		return nil, err
@@ -684,12 +375,6 @@ func (e *Engine) applyDisputeOutcome(ctx context.Context, r store.Repos, t model
 	}
 	if in.Via == "arbitrate" {
 		body := map[string]any{"task": dto, "outcome": in.Outcome, "reason": in.Reason, "user_id": in.Actor}
-		if in.RoleID != "" {
-			body["role_id"] = in.RoleID
-		}
-		if winner != "" {
-			body["submission_id"] = winner
-		}
 		if err := e.emit(ctx, r, parties(t), model.EventTaskArbitrated, body); err != nil {
 			return nil, err
 		}
@@ -711,12 +396,6 @@ func (e *Engine) applyDisputeOutcome(ctx context.Context, r store.Repos, t model
 	}
 	if t.Status == model.StatusSettled {
 		body := map[string]any{"task": dto, "outcome": in.Outcome}
-		if in.RoleID != "" {
-			body["role_id"] = in.RoleID
-		}
-		if winner != "" {
-			body["submission_id"] = winner
-		}
 		if err := e.emit(ctx, r, parties(t), model.EventTaskSettled, body); err != nil {
 			return nil, err
 		}
@@ -744,64 +423,12 @@ func (e *Engine) scorePublisherIfNeeded(ctx context.Context, r store.Repos, t mo
 	return e.recordScore(ctx, r, t.PublisherID, t.ID, scoreReasonSettle, integrityOnSettle, 0)
 }
 
-func (e *Engine) payPlan(ctx context.Context, r store.Repos, t model.Task, pot int64, submissionID string, seatIdx int) ([]payout, string, error) {
-	if seatIdx >= 0 {
-		role := t.Collaborative.Roles[seatIdx]
-		if role.AssigneeUserID == "" {
-			return nil, "", biz.Conflict("disputed seat has no executor")
-		}
-		if submissionID != "" {
-			subs, err := r.Submissions().ListByTask(ctx, t.ID)
-			if err != nil {
-				return nil, "", err
-			}
-			found := false
-			for _, s := range subs {
-				if s.ID == submissionID && s.ExecutorID == role.AssigneeUserID {
-					found = true
-				}
-			}
-			if !found {
-				return nil, "", biz.Invalid("submission_id does not match a submission on this task")
-			}
-		}
-		return []payout{{UserID: role.AssigneeUserID, Amount: pot}}, "", nil
+// payPlan pays the task's single executor.
+func (e *Engine) payPlan(t model.Task, pot int64) ([]payout, error) {
+	if len(t.ExecutorIDs) != 1 {
+		return nil, biz.Conflict("task has no single executor")
 	}
-	switch t.Kind {
-	case model.KindExclusive:
-		if len(t.ExecutorIDs) != 1 {
-			return nil, "", biz.Conflict("exclusive task has no single executor")
-		}
-		return []payout{{UserID: t.ExecutorIDs[0], Amount: pot}}, "", nil
-	case model.KindCompetitive:
-		if submissionID == "" {
-			return nil, "", biz.Invalid("submission_id is required to pay a competitive executor")
-		}
-		subs, err := r.Submissions().ListByTask(ctx, t.ID)
-		if err != nil {
-			return nil, "", err
-		}
-		var chosen *model.Submission
-		for i := range subs {
-			if subs[i].ID == submissionID && submissionCurrent(subs[i]) {
-				chosen = &subs[i]
-				break
-			}
-		}
-		if chosen == nil {
-			return nil, "", biz.Invalid("submission_id does not match a submission on this task")
-		}
-		return []payout{{UserID: chosen.ExecutorID, Amount: pot}}, chosen.ID, nil
-	case model.KindCollaborative:
-		pays, _, users, err := e.planPayout(t, pot, nil)
-		if err != nil {
-			return nil, "", err
-		}
-		_ = users
-		return pays, "", nil
-	default:
-		return nil, "", biz.Conflict("unknown task kind")
-	}
+	return []payout{{UserID: t.ExecutorIDs[0], Amount: pot}}, nil
 }
 
 func (e *Engine) creditPays(ctx context.Context, r store.Repos, t model.Task, acc *model.EscrowAccount, pays []payout, now time.Time) ([]model.EscrowEntry, []string, error) {
@@ -851,7 +478,7 @@ func (e *Engine) creditMixed(ctx context.Context, r store.Repos, t model.Task, a
 	return releases, refunds, paid, nil
 }
 
-func (e *Engine) normalizeOutcome(t model.Task, outcome, reason, roleID, submissionID string, lines []types.SplitLine, reasonRequired bool, pot int64) (model.ResolveProposal, []payout, error) {
+func (e *Engine) normalizeOutcome(t model.Task, outcome, reason string, lines []types.SplitLine, reasonRequired bool, pot int64) (model.ResolveProposal, []payout, error) {
 	if reasonRequired && (reason == "" || len(reason) > 2000) {
 		return model.ResolveProposal{}, nil, biz.Invalid("reason is required and must be at most 2000 characters")
 	}
@@ -863,18 +490,7 @@ func (e *Engine) normalizeOutcome(t model.Task, outcome, reason, roleID, submiss
 	default:
 		return model.ResolveProposal{}, nil, biz.Invalid("outcome must be pay_executor, refund_publisher, or split")
 	}
-	if t.DisputeRoleID != "" {
-		if roleID != "" && roleID != t.DisputeRoleID {
-			return model.ResolveProposal{}, nil, biz.Invalid("role_id does not match the disputed seat")
-		}
-		roleID = t.DisputeRoleID
-	} else if roleID != "" {
-		return model.ResolveProposal{}, nil, biz.Invalid("role_id is only valid for a per-seat dispute")
-	}
-	if outcome == model.OutcomePayExecutor && t.Kind == model.KindCompetitive && t.DisputeRoleID == "" && submissionID == "" {
-		return model.ResolveProposal{}, nil, biz.Invalid("submission_id is required to pay a competitive executor")
-	}
-	prop := model.ResolveProposal{Outcome: outcome, Reason: reason, RoleID: roleID, SubmissionID: submissionID}
+	prop := model.ResolveProposal{Outcome: outcome, Reason: reason}
 	if outcome != model.OutcomeSplit {
 		if len(lines) > 0 {
 			return model.ResolveProposal{}, nil, biz.Invalid("splits are only valid when outcome is split")
@@ -896,12 +512,6 @@ func disputeAmount(ctx context.Context, r store.Repos, t model.Task) (int64, err
 	acc, err := r.Escrow().LockByTask(ctx, t.ID)
 	if err != nil {
 		return 0, err
-	}
-	if t.DisputeRoleID != "" {
-		if t.Collaborative == nil {
-			return 0, biz.Conflict("task is missing collaborative settings")
-		}
-		return seatPayoutAmount(t.Payment.Amount, t.Collaborative.Roles, t.DisputeRoleID)
 	}
 	if acc.Frozen > 0 {
 		return acc.Frozen, nil
@@ -987,7 +597,7 @@ func normalizeSplits(lines []types.SplitLine, pot int64) ([]model.Split, []payou
 }
 
 func proposalEqual(a, b model.ResolveProposal) bool {
-	if a.Outcome != b.Outcome || a.RoleID != b.RoleID || a.SubmissionID != b.SubmissionID {
+	if a.Outcome != b.Outcome {
 		return false
 	}
 	ab, _ := json.Marshal(a.Splits)
@@ -999,115 +609,28 @@ func resolveSide(t model.Task, userID string) (string, error) {
 	if userID == t.PublisherID {
 		return "publisher", nil
 	}
-	if t.DisputeRoleID != "" && t.Collaborative != nil {
-		for _, role := range t.Collaborative.Roles {
-			if role.ID == t.DisputeRoleID && role.AssigneeUserID == userID {
-				return "executor", nil
-			}
-		}
-		return "", biz.Forbidden("only the publisher or the disputed seat's executor can resolve")
-	}
 	if contains(t.ExecutorIDs, userID) {
 		return "executor", nil
 	}
 	return "", biz.Forbidden("only the publisher or an executor can resolve")
 }
 
-func pickRevision(t model.Task, subs []model.Submission, roleID, submissionID string) (model.Submission, int, error) {
+func pickRevision(t model.Task, subs []model.Submission) (model.Submission, error) {
+	if t.Status != model.StatusInReview {
+		return model.Submission{}, biz.Conflict("task is not awaiting review")
+	}
 	current := currentSubmissions(subs)
 	if len(current) == 0 {
-		return model.Submission{}, -1, biz.Conflict("task has no submission to revise")
+		return model.Submission{}, biz.Conflict("task has no submission to revise")
 	}
-	if t.Kind == model.KindCollaborative {
-		if t.Collaborative == nil {
-			return model.Submission{}, -1, biz.Conflict("task is missing collaborative settings")
-		}
-		var submitted []int
-		var ids []string
-		for i, role := range t.Collaborative.Roles {
-			if role.Status == model.RoleSubmitted {
-				submitted = append(submitted, i)
-				ids = append(ids, role.ID)
-			}
-		}
-		if len(submitted) == 0 {
-			return model.Submission{}, -1, biz.Conflict("task is not awaiting review")
-		}
-		idx := -1
-		if roleID != "" {
-			idx = seatIndex(t, roleID)
-			if idx < 0 {
-				return model.Submission{}, -1, biz.Invalid("unknown role_id")
-			}
-			if t.Collaborative.Roles[idx].Status != model.RoleSubmitted {
-				return model.Submission{}, -1, biz.Conflict("seat is not awaiting review")
-			}
-		} else if len(submitted) == 1 {
-			idx = submitted[0]
-		} else {
-			return model.Submission{}, -1, biz.Invalid("role_id is required when multiple seats are awaiting confirmation: " + strings.Join(ids, ", "))
-		}
-		role := t.Collaborative.Roles[idx]
-		var found *model.Submission
-		for i := range current {
-			if current[i].ExecutorID != role.AssigneeUserID {
-				continue
-			}
-			if current[i].RoleID != "" && current[i].RoleID != role.ID {
-				continue
-			}
-			if submissionID != "" && current[i].ID != submissionID {
-				continue
-			}
-			found = &current[i]
-			break
-		}
-		if found == nil {
-			if submissionID != "" {
-				return model.Submission{}, -1, biz.Invalid("submission_id does not match a submission on this task")
-			}
-			return model.Submission{}, -1, biz.Conflict("seat has no submission to revise")
-		}
-		return *found, idx, nil
-	}
-	if t.Status != model.StatusInReview {
-		return model.Submission{}, -1, biz.Conflict("task is not awaiting review")
-	}
-	if submissionID == "" {
-		if len(current) != 1 {
-			ids := make([]string, len(current))
-			for i, s := range current {
-				ids[i] = s.ID
-			}
-			return model.Submission{}, -1, biz.Invalid("submission_id is required when multiple submissions exist: " + strings.Join(ids, ", "))
-		}
-		return current[0], -1, nil
-	}
-	for _, s := range current {
-		if s.ID == submissionID {
-			return s, -1, nil
-		}
-	}
-	return model.Submission{}, -1, biz.Invalid("submission_id does not match a submission on this task")
+	return current[0], nil
 }
 
-func revisionCount(subs []model.Submission, kind, roleID, executorID string) int {
+func revisionCount(subs []model.Submission, executorID string) int {
 	n := 0
 	for _, s := range subs {
-		if s.Status != model.SubmissionSuperseded {
-			continue
-		}
-		switch kind {
-		case model.KindExclusive:
+		if s.Status == submissionStatusSuperseded && s.ExecutorID == executorID {
 			n++
-		case model.KindCompetitive:
-			if s.ExecutorID == executorID {
-				n++
-			}
-		default:
-			if s.RoleID == roleID || (s.RoleID == "" && s.ExecutorID == executorID) {
-				n++
-			}
 		}
 	}
 	return n

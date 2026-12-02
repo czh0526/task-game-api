@@ -69,9 +69,6 @@ AutoSettle:
   Enabled: true
   Interval: 30s
   OpenTimeout: 72h
-  StartTimeout: 72h
-  SeatTimeout: 72h
-  WinnerSelectHours: 72
 Scale:
 `
 

@@ -6,7 +6,6 @@ package types
 type AcceptTaskReq struct {
 	TaskId         string `path:"taskId" json:"-"`
 	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-	RoleId         string `json:"role_id,optional"`
 }
 
 type Acceptance struct {
@@ -30,39 +29,10 @@ type Chat struct {
 	MemberIds []string `json:"member_ids"`
 }
 
-type Collaborative struct {
-	Roles          []CollaborativeRole `json:"roles"`
-	OnDropout      string              `json:"on_dropout,optional,options=replace"`
-	SettlementMode string              `json:"settlement_mode,optional,options=per_seat|unified"`
-}
-
-type CollaborativeRole struct {
-	Id             string  `json:"id"`
-	Name           string  `json:"name"`
-	Quantity       *int64  `json:"quantity,optional,omitempty"`
-	ShareBps       int64   `json:"share_bps"`
-	TemplateId     string  `json:"template_id,optional,omitempty"`
-	AssigneeUserId *string `json:"assignee_user_id,optional"`
-	Status         string  `json:"status,optional,options=open|filled|dropped|submitted|settled|refunded|disputed"`
-	RefundDeadline *string `json:"refund_deadline,optional"`
-}
-
-type Competitive struct {
-	Slots          int64  `json:"slots"`
-	SettlementRule string `json:"settlement_rule,optional,options=winner_take_all"`
-}
-
 type ConfirmTaskReq struct {
 	TaskId         string `path:"taskId" json:"-"`
 	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-	SubmissionId   string `json:"submission_id,optional"`
 	MilestoneId    string `json:"milestone_id,optional"`
-	RoleId         string `json:"role_id,optional"`
-}
-
-type StartTaskReq struct {
-	TaskId         string `path:"taskId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 }
 
 type CreateChatReq struct {
@@ -79,12 +49,12 @@ type TaskAttributes struct {
 	Longitude            *float64 `json:"longitude,optional,omitempty"`
 	Urgency              string   `json:"urgency,optional,omitempty,options=within_3_days|within_week|other"`
 	Recurrence           string   `json:"recurrence,optional,omitempty,options=one_time|daily|weekly|monthly"`
+	Employment           string   `json:"employment,optional,omitempty,options=full_time|part_time|hourly|piece_rate|other"`
 	ExecutorRequirements []string `json:"executor_requirements,optional,omitempty"`
 }
 
 type CreateTaskReq struct {
 	IdempotencyKey string         `header:"Idempotency-Key,optional" json:"-"`
-	Kind           string         `json:"kind,options=exclusive|competitive|collaborative"`
 	Title          string         `json:"title"`
 	Description    string         `json:"description"`
 	Keywords       []string       `json:"keywords,optional,omitempty"`
@@ -92,8 +62,6 @@ type CreateTaskReq struct {
 	Payment        Payment        `json:"payment"`
 	Acceptance     Acceptance     `json:"acceptance"`
 	AssigneePolicy AssigneePolicy `json:"assignee_policy"`
-	Competitive    *Competitive   `json:"competitive,optional,omitempty"`
-	Collaborative  *Collaborative `json:"collaborative,optional,omitempty"`
 }
 
 type CreateWebhookReq struct {
@@ -107,18 +75,6 @@ type DisputeTaskReq struct {
 	TaskId         string `path:"taskId" json:"-"`
 	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 	Reason         string `json:"reason"`
-	RoleId         string `json:"role_id,optional"`
-}
-
-type DropoutTaskReq struct {
-	TaskId         string `path:"taskId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
-}
-
-type RemoveSeatReq struct {
-	TaskId         string `path:"taskId" json:"-"`
-	RoleId         string `path:"roleId" json:"-"`
-	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 }
 
 type EscrowAccount struct {
@@ -157,10 +113,10 @@ type HealthResp struct {
 type ListTasksReq struct {
 	Q                   string   `form:"q,optional"`
 	Status              string   `form:"status,optional,options=draft|open|active|in_review|disputed|settled|cancelled"`
-	Kind                string   `form:"kind,optional,options=exclusive|competitive|collaborative"`
 	Keyword             string   `form:"keyword,optional"`
 	Urgency             string   `form:"urgency,optional,options=within_3_days|within_week|other"`
 	Recurrence          string   `form:"recurrence,optional,options=one_time|daily|weekly|monthly"`
+	Employment          string   `form:"employment,optional,options=full_time|part_time|hourly|piece_rate|other"`
 	ExecutorRequirement string   `form:"executor_requirement,optional"`
 	MinAmount           int64    `form:"min_amount,optional"`
 	MaxAmount           int64    `form:"max_amount,optional"`
@@ -223,35 +179,29 @@ type SubmitTaskReq struct {
 }
 
 type Task struct {
-	Kind                 string            `json:"kind"`
-	Title                string            `json:"title"`
-	Description          string            `json:"description"`
-	Keywords             []string          `json:"keywords,omitempty"`
-	Attributes           TaskAttributes    `json:"attributes,omitempty"`
-	Payment              Payment           `json:"payment"`
-	Acceptance           Acceptance        `json:"acceptance"`
-	AssigneePolicy       AssigneePolicy    `json:"assignee_policy"`
-	Competitive          *Competitive      `json:"competitive,optional,omitempty"`
-	Collaborative        *Collaborative    `json:"collaborative,optional,omitempty"`
-	Id                   string            `json:"id"`
-	Status               string            `json:"status"`
-	PublisherId          string            `json:"publisher_id"`
-	ExecutorIds          []string          `json:"executor_ids"`
-	WinningSubmissionId  *string           `json:"winning_submission_id,optional"`
-	ReviewDeadline       *string           `json:"review_deadline,optional"`
-	OpenDeadline         *string           `json:"open_deadline,optional"`
-	StartDeadline        *string           `json:"start_deadline,optional"`
-	WinnerSelectDeadline *string           `json:"winner_select_deadline,optional"`
-	ChatId               *string           `json:"chat_id,optional"`
-	CancelReason         *string           `json:"cancel_reason,optional"`
-	CancelCode           *string           `json:"cancel_code,optional"`
-	CancelledAt          *string           `json:"cancelled_at,optional"`
-	DisputeRoleId        *string           `json:"dispute_role_id,optional"`
-	ResolveProposals     []ResolveProposal `json:"resolve_proposals,optional,omitempty"`
-	Submissions          []Submission      `json:"submissions,omitempty"`
-	Escrow               *EscrowAccount    `json:"escrow,optional,omitempty"`
-	CreatedAt            string            `json:"created_at"`
-	UpdatedAt            string            `json:"updated_at"`
+	Title            string            `json:"title"`
+	Description      string            `json:"description"`
+	Keywords         []string          `json:"keywords,omitempty"`
+	Attributes       TaskAttributes    `json:"attributes,omitempty"`
+	Payment          Payment           `json:"payment"`
+	Acceptance       Acceptance        `json:"acceptance"`
+	AssigneePolicy   AssigneePolicy    `json:"assignee_policy"`
+	Id               string            `json:"id"`
+	Status           string            `json:"status"`
+	PublisherId      string            `json:"publisher_id"`
+	ExecutorIds      []string          `json:"executor_ids"`
+	ReviewDeadline   *string           `json:"review_deadline,optional"`
+	OpenDeadline     *string           `json:"open_deadline,optional"`
+	StartDeadline    *string           `json:"start_deadline,optional"`
+	ChatId           *string           `json:"chat_id,optional"`
+	CancelReason     *string           `json:"cancel_reason,optional"`
+	CancelCode       *string           `json:"cancel_code,optional"`
+	CancelledAt      *string           `json:"cancelled_at,optional"`
+	ResolveProposals []ResolveProposal `json:"resolve_proposals,optional,omitempty"`
+	Submissions      []Submission      `json:"submissions,omitempty"`
+	Escrow           *EscrowAccount    `json:"escrow,optional,omitempty"`
+	CreatedAt        string            `json:"created_at"`
+	UpdatedAt        string            `json:"updated_at"`
 }
 
 type TaskList struct {
@@ -319,7 +269,6 @@ type GetUserAvatarReq struct {
 type Submission struct {
 	Id          string         `json:"id"`
 	ExecutorId  string         `json:"executor_id"`
-	RoleId      *string        `json:"role_id"`
 	MilestoneId *string        `json:"milestone_id"`
 	Payload     map[string]any `json:"payload"`
 	Note        string         `json:"note,omitempty"`
@@ -334,14 +283,12 @@ type SplitLine struct {
 }
 
 type ResolveProposal struct {
-	UserId       string      `json:"user_id"`
-	Side         string      `json:"side"`
-	Outcome      string      `json:"outcome"`
-	Reason       string      `json:"reason,omitempty"`
-	RoleId       string      `json:"role_id,omitempty"`
-	SubmissionId string      `json:"submission_id,omitempty"`
-	Splits       []SplitLine `json:"splits,omitempty"`
-	CreatedAt    string      `json:"created_at"`
+	UserId    string      `json:"user_id"`
+	Side      string      `json:"side"`
+	Outcome   string      `json:"outcome"`
+	Reason    string      `json:"reason,omitempty"`
+	Splits    []SplitLine `json:"splits,omitempty"`
+	CreatedAt string      `json:"created_at"`
 }
 
 type CancelTaskReq struct {
@@ -354,8 +301,6 @@ type ReviseTaskReq struct {
 	TaskId         string `path:"taskId" json:"-"`
 	IdempotencyKey string `header:"Idempotency-Key,optional" json:"-"`
 	Reason         string `json:"reason"`
-	RoleId         string `json:"role_id,optional"`
-	SubmissionId   string `json:"submission_id,optional"`
 }
 
 type ResolveTaskReq struct {
@@ -363,8 +308,6 @@ type ResolveTaskReq struct {
 	IdempotencyKey string      `header:"Idempotency-Key,optional" json:"-"`
 	Outcome        string      `json:"outcome"`
 	Reason         string      `json:"reason,optional"`
-	RoleId         string      `json:"role_id,optional"`
-	SubmissionId   string      `json:"submission_id,optional"`
 	Splits         []SplitLine `json:"splits,optional"`
 }
 
@@ -373,8 +316,6 @@ type ArbitrateTaskReq struct {
 	IdempotencyKey string      `header:"Idempotency-Key,optional" json:"-"`
 	Outcome        string      `json:"outcome"`
 	Reason         string      `json:"reason"`
-	RoleId         string      `json:"role_id,optional"`
-	SubmissionId   string      `json:"submission_id,optional"`
 	Splits         []SplitLine `json:"splits,optional"`
 }
 
@@ -382,7 +323,6 @@ type InviteUsersReq struct {
 	TaskId         string   `path:"taskId" json:"-"`
 	IdempotencyKey string   `header:"Idempotency-Key,optional" json:"-"`
 	UserIds        []string `json:"user_ids"`
-	RoleId         string   `json:"role_id,optional"`
 }
 
 // SetAssigneesReq replaces the whole specific-policy assignee list. Only the
@@ -410,7 +350,6 @@ type Invite struct {
 	Id        string `json:"id"`
 	TaskId    string `json:"task_id"`
 	UserId    string `json:"user_id"`
-	RoleId    string `json:"role_id,omitempty"`
 	Status    string `json:"status"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`

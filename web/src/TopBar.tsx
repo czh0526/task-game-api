@@ -17,6 +17,13 @@ import { href, type Route } from "./route";
 import { loggedOut } from "./settings";
 import { cx } from "./ui";
 
+/** Split a list into rows of at most `size` items (for simple line-based menus). */
+function chunk<T>(items: T[], size: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += size) rows.push(items.slice(i, i + size));
+  return rows;
+}
+
 /**
  * The single global navigation bar, shared by signed-out visitors and signed-in
  * members. Brand on the left, primary navigation in the middle, account state
@@ -42,7 +49,9 @@ export function TopBar({
   const [notifyPermission, setNotifyPermission] = useState<NotifyPermission>(notificationPermission);
   const [notifyNote, setNotifyNote] = useState<string | null>(null);
   const [notifyBusy, setNotifyBusy] = useState(false);
+  const [openNav, setOpenNav] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
 
   useEffect(
     () =>
@@ -93,16 +102,65 @@ export function TopBar({
     };
   }, [menuOpen]);
 
-  useEffect(() => setMenuOpen(false), [route.name, signedIn]);
+  useEffect(() => {
+    setMenuOpen(false);
+    setOpenNav(null);
+  }, [route.name, signedIn]);
+
+  // Close an open dropdown on Escape or an outside click, same as the account menu.
+  useEffect(() => {
+    if (!openNav) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenNav(null);
+    };
+    const onClick = (event: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(event.target as Node)) setOpenNav(null);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onClick);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onClick);
+    };
+  }, [openNav]);
 
   const primary = [
     { label: "首页", href: href.home, active: route.name === "home", public: true },
-    { label: "需求", href: href.tasks, active: route.name === "tasks" || route.name === "task", public: false },
-    { label: "发需求", href: href.newTask, active: route.name === "new", public: false },
-    { label: "履历", href: href.profile, active: route.name === "profile" || route.name === "worker", public: false },
-    { label: "邀请", href: href.invites, active: route.name === "invites", public: false },
-    { label: "好友", href: href.friends, active: route.name === "friends", public: false },
-    { label: "积分", href: href.scores, active: route.name === "scores", public: false },
+    {
+      label: "发需求",
+      href: href.newTask,
+      active: route.name === "new",
+      public: false,
+      children: [
+        { label: "家政", href: href.newTask, active: route.name === "new" },
+        { label: "保洁", href: href.newTask, active: route.name === "new" },
+        { label: "做饭", href: href.newTask, active: route.name === "new" },
+        { label: "维修", href: href.newTask, active: route.name === "new" },
+        { label: "陪诊", href: href.newTask, active: route.name === "new" },
+        { label: "住家", href: href.newTask, active: route.name === "new" },
+        { label: "白班", href: href.newTask, active: route.name === "new" },
+        { label: "育儿嫂", href: href.newTask, active: route.name === "new" },
+        { label: "居家陪护", href: href.newTask, active: route.name === "new" },
+        { label: "管家", href: href.newTask, active: route.name === "new" },
+        { label: "法律顾问", href: href.newTask, active: route.name === "new" },
+        { label: "其它", href: href.newTask, active: route.name === "new" },
+      ],
+    },
+    {
+      label: "找工作",
+      href: href.tasks,
+      active: route.name === "tasks" || route.name === "task",
+      public: false,
+      children: [
+        { label: "全职", href: href.tasksByEmployment("full_time"), active: route.name === "tasks" },
+        { label: "兼职", href: href.tasksByEmployment("part_time"), active: route.name === "tasks" },
+        { label: "小时工", href: href.tasksByEmployment("hourly"), active: route.name === "tasks" },
+        { label: "按件计费", href: href.tasksByEmployment("piece_rate"), active: route.name === "tasks" },
+        { label: "其它", href: href.tasksByEmployment("other"), active: route.name === "tasks" },
+      ],
+    },
+    { label: "社群", href: href.friends, active: route.name === "friends" || route.name === "conversation", public: false },
+    { label: "附近", href: href.home, active: false, public: true },
   ];
 
   const label = personLabel(nickname, settings.userId);
@@ -132,18 +190,77 @@ export function TopBar({
           </span>
         </a>
 
-        <nav className="topbar-nav" aria-label="主导航">
-          {primary.map((item) => (
-            <a
-              key={item.label}
-              href={item.href}
-              className={cx(item.active && "on")}
-              aria-current={item.active ? "page" : undefined}
-              title={signedIn || item.public ? undefined : "登录后访问"}
-            >
-              {item.label}
-            </a>
-          ))}
+        <nav className="topbar-nav" aria-label="主导航" ref={navRef}>
+          {primary.map((item) =>
+            "children" in item && item.children ? (
+              <div
+                key={item.label}
+                className={cx("topbar-nav-group", openNav === item.label && "open")}
+                onMouseEnter={() => setOpenNav(item.label)}
+                onMouseLeave={() => setOpenNav((open) => (open === item.label ? null : open))}
+              >
+                <a
+                  href={item.href}
+                  className={cx("topbar-nav-parent", item.active && "on")}
+                  aria-current={item.active ? "page" : undefined}
+                  aria-haspopup="true"
+                  aria-expanded={openNav === item.label}
+                  onClick={(event) => {
+                    // On touch / click, toggle the dropdown instead of navigating.
+                    event.preventDefault();
+                    setOpenNav((open) => (open === item.label ? null : item.label));
+                  }}
+                  title={signedIn || item.public ? undefined : "登录后访问"}
+                >
+                  {item.label}
+                  <span className="topbar-nav-caret" aria-hidden="true">▾</span>
+                </a>
+                <div className={cx("topbar-subnav", item.children.length > 3 && "topbar-subnav-rows")} role="menu">
+                  {item.children.length > 3
+                    ? chunk(item.children, 3).map((row, rowIndex) => (
+                        <div className="topbar-subnav-row" key={rowIndex}>
+                          {row.map((child) => (
+                            <a
+                              key={child.label}
+                              href={child.href}
+                              role="menuitem"
+                              className={cx(child.active && "on")}
+                              aria-current={child.active ? "page" : undefined}
+                              title={signedIn ? undefined : "登录后访问"}
+                              onClick={() => setOpenNav(null)}
+                            >
+                              {child.label}
+                            </a>
+                          ))}
+                        </div>
+                      ))
+                    : item.children.map((child) => (
+                        <a
+                          key={child.label}
+                          href={child.href}
+                          role="menuitem"
+                          className={cx(child.active && "on")}
+                          aria-current={child.active ? "page" : undefined}
+                          title={signedIn ? undefined : "登录后访问"}
+                          onClick={() => setOpenNav(null)}
+                        >
+                          {child.label}
+                        </a>
+                      ))}
+                </div>
+              </div>
+            ) : (
+              <a
+                key={item.label}
+                href={item.href}
+                className={cx(item.active && "on")}
+                aria-current={item.active ? "page" : undefined}
+                title={signedIn || item.public ? undefined : "登录后访问"}
+              >
+                {item.label}
+              </a>
+            ),
+          )}
         </nav>
 
         <div className="topbar-right">

@@ -100,10 +100,7 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 	_, domainMode := st.(*domain.Store)
 	engineOpts := []engine.Option{
 		engine.WithTimeouts(engine.TimeoutConfig{
-			OpenTimeout:       c.AutoSettle.OpenTimeout,
-			StartTimeout:      c.AutoSettle.StartTimeout,
-			SeatTimeout:       c.AutoSettle.SeatTimeout,
-			WinnerSelectHours: c.AutoSettle.WinnerSelectHours,
+			OpenTimeout: c.AutoSettle.OpenTimeout,
 		}),
 		engine.WithArbiters(c.Escrow.ArbiterUserIds),
 		engine.WithSignalNotifier(notifier),
@@ -197,8 +194,8 @@ func (s storeTaskLister) ListSweep(ctx context.Context, afterCreated, afterID st
 	for _, t := range rows {
 		out = append(out, search.TaskDoc{
 			ID: t.ID, Title: t.Title, Description: t.Description,
-			Keywords: append([]string{}, t.Keywords...),
-			Kind:     t.Kind, Status: t.Status,
+			Keywords:  append([]string{}, t.Keywords...),
+			Status:    t.Status,
 			CreatedAt: model.FormatTime(t.CreatedAt),
 		})
 	}

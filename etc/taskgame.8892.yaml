@@ -83,20 +83,10 @@ Webhook:
   Timeout: 5s
   MaxAttempts: 3
 
-# Review auto-settle, plus recruiting / start / seat / winner-select timeouts.
-# Exclusive (and a competitive task with exactly one submission) settles at review_deadline.
-# Competitive with more than one submission does not guess a winner. winner_select_deadline
-# is review_deadline + WinnerSelectHours; if the publisher still has not confirmed, the pool is refunded.
-# OpenTimeout: exclusive, competitive with zero accepts, and unified collaborative tasks that are still open.
-# StartTimeout: unified collaborative, measured from the moment the last seat is filled.
-# SeatTimeout: per_seat seats that are still open, measured from fund or from the dropout that reopened the seat.
 AutoSettle:
   Enabled: true
   Interval: 30s
   OpenTimeout: 72h
-  StartTimeout: 72h
-  SeatTimeout: 72h
-  WinnerSelectHours: 72
 
 # Cross-process SSE signal bus. Every API process in one deployment must use
 # the same Redis Addr and Channel. Leave InstanceID empty: each process then

@@ -74,13 +74,10 @@ describe("OpenAPI parity", () => {
       "/tasks/{taskId}/cancel",
       "/tasks/{taskId}/confirm",
       "/tasks/{taskId}/dispute",
-      "/tasks/{taskId}/dropout",
       "/tasks/{taskId}/fund",
       "/tasks/{taskId}/invites",
       "/tasks/{taskId}/resolve",
       "/tasks/{taskId}/revise",
-      "/tasks/{taskId}/seats/{roleId}/remove",
-      "/tasks/{taskId}/start",
       "/tasks/{taskId}/submit",
       "/users/{userId}/avatar",
       "/users/{userId}/profile",
@@ -94,10 +91,6 @@ describe("OpenAPI parity", () => {
     assert.match(yaml, /Idempotency-Key/);
     assert.match(yaml, /bearerFormat:\s*JWT/);
     assert.match(yaml, /version:\s*0\.1\.0/);
-    assert.match(yaml, /share_bps is the template total on create/);
-    assert.match(yaml, /quantity N materializes/);
-    assert.match(yaml, /settlement_mode/);
-    assert.match(yaml, /per_seat \| unified/);
     assert.equal(PROTOCOL_VERSION, "0.1.0");
     assert.match(yaml, /HMAC-SHA256\(raw_body, secret\)/);
     assert.match(yaml, /chat\.created/);

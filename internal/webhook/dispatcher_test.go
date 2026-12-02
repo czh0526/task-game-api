@@ -50,7 +50,7 @@ func TestDeliverSignsBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	created, err := eng.CreateTask(ctx, "usr_publisher", &types.CreateTaskReq{
-		Kind: model.KindExclusive, Title: "Ship the notes", Description: "Write the release notes.",
+		Title: "Ship the notes", Description: "Write the release notes.",
 		Payment:        types.Payment{Mode: model.PayOneShot, Amount: 100},
 		Acceptance:     types.Acceptance{Deadline: clk.Add(24 * time.Hour).Format(time.RFC3339), Quality: "clear", ReviewHours: 72},
 		AssigneePolicy: types.AssigneePolicy{Type: model.PolicyOpen},

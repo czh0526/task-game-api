@@ -61,7 +61,6 @@ const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 try {
   const task = await publisher.createTask(
     {
-      kind: "exclusive",
       title: "Translate release notes",
       description: "Translate the v0.1 notes from Chinese to English.",
       payment: { mode: "one_shot", amount: 500 },
@@ -85,13 +84,13 @@ try {
 
 `idempotencyKey` is sent as `Idempotency-Key` on the operations that declare it. The same key with the same request replays the stored response. The same key with a different request throws `IdempotencyConflictError` (HTTP 409, code `idempotency_conflict`).
 
-Runnable exclusive path (matches `scripts/smoke.sh`): `npm run example:exclusive`.
+Runnable path (matches `scripts/smoke.sh`): `npm run example:exclusive`.
 
 `listFriends`, `createFriendRequest`, `acceptFriendRequest`, `declineFriendRequest`, `cancelFriendRequest`, `unfriend`, and the `friend-groups` methods follow the friend routes in OpenAPI. A new request is HTTP 201. If the other user already has a pending request toward the caller, `createFriendRequest` returns 200 with `status: "accepted"`. `setFriendGroup(userId, { group_id: null })` moves that friend to the ungrouped bucket. Friend objects do not include email. Each friend includes `unread_count` and `direct_chat_id` for that pair's direct chat only. `markChatRead(chatId)` moves the caller's cursor to the newest message. `markChatRead(chatId, { message_id })` stops at that message. Listing messages does not mark them read.
 
 `createChat({ type: "direct", user_id })` returns the one direct chat for that friend pair (201, same id on a later call). `createChat({ member_ids })` still creates a group chat. Chat responses include `type`: `task`, `direct`, or `group`.
 
-Competitive confirm with more than one submission needs `submission_id`. Collaborative `on_dropout` is `replace` (the exitee gets 0 commission and 0 ability, and the seat returns to `open`). `settlement_mode` is `per_seat` or `unified` (default). Unified tasks stay `open` until the publisher calls `startTask` with every seat filled, then one `confirmTask` after every seat has submitted. Per-seat confirm passes `role_id` and releases only that seat. A collaborative role may set `quantity`; `share_bps` is that role's total and still sums to 10000 across roles. The server expands the seats. Webhook `X-Signature` is hex HMAC-SHA256 of the raw body: `verifyWebhookSignature`. `task.started` is emitted when a unified task starts. Details and Chinese text are in [`docs/client-ts.md`](../../docs/client-ts.md).
+Confirm needs no extra parameters. Webhook `X-Signature` is hex HMAC-SHA256 of the raw body; verify it with `verifyWebhookSignature`. Details and Chinese text are in [`docs/client-ts.md`](../../docs/client-ts.md).
 
 ## 安装
 
@@ -133,4 +132,4 @@ const me = await publisher.me();
 
 写操作用 `idempotencyKey` 发送 `Idempotency-Key`。同一把 key、同一请求会重放已保存的响应。同一把 key、不同请求抛出 `IdempotencyConflictError`（HTTP 409，`idempotency_conflict`）。
 
-可运行的独占路径与 `scripts/smoke.sh` 一致：`npm run example:exclusive`。竞争任务有多份提交时，确认必须带 `submission_id`。协作任务的 `on_dropout` 是 `replace`（退出者佣金 0、能力分 0，席位回到 `open`）。协作角色可以带 `quantity`；`share_bps` 是该角色合计，各角色相加仍是 10000，席位由服务端展开。Webhook 的 `X-Signature` 是原始 body 的 HMAC-SHA256 十六进制，用 `verifyWebhookSignature` 校验。中英步骤见 [`docs/client-ts.md`](../../docs/client-ts.md)。
+可运行的通用流程与 `scripts/smoke.sh` 一致：`npm run example:exclusive`。确认不需要额外参数。Webhook 的 `X-Signature` 是原始 body 的 HMAC-SHA256 十六进制，用 `verifyWebhookSignature` 校验。中英步骤见 [`docs/client-ts.md`](../../docs/client-ts.md)。

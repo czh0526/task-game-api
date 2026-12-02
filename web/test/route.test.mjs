@@ -59,10 +59,18 @@ test("after-login redirect honours a safe next hash", () => {
   assert.equal(afterLoginHash(`#/login?next=${encodeURIComponent("//evil.example")}`), "#/home");
 });
 
-test("kind query preselects the task list filter", () => {
-  assert.deepEqual(parseRoute("#/tasks?kind=competitive"), { name: "tasks", kind: "competitive" });
-  assert.equal(href.tasksByKind("collaborative"), "#/tasks?kind=collaborative");
-  assert.deepEqual(parseRoute("#/tasks?kind=unknown"), { name: "tasks", kind: undefined });
+test("employment query preselects publish and list views", () => {
+  assert.deepEqual(parseRoute("#/tasks?employment=full_time"), { name: "tasks", employment: "full_time" });
+  assert.deepEqual(parseRoute("#/tasks?employment=part_time"), { name: "tasks", employment: "part_time" });
+  assert.deepEqual(parseRoute("#/tasks?employment=hourly"), { name: "tasks", employment: "hourly" });
+  assert.deepEqual(parseRoute("#/tasks?employment=piece_rate"), { name: "tasks", employment: "piece_rate" });
+  assert.deepEqual(parseRoute("#/tasks?employment=other"), { name: "tasks", employment: "other" });
+  assert.deepEqual(parseRoute("#/tasks/new?employment=full_time"), { name: "new", employment: "full_time" });
+  assert.deepEqual(parseRoute("#/tasks/new?employment=part_time"), { name: "new", employment: "part_time" });
+  assert.deepEqual(parseRoute("#/tasks/new?employment=hourly"), { name: "new", employment: "hourly" });
+  assert.deepEqual(parseRoute("#/tasks?employment=unknown"), { name: "tasks" });
+  assert.equal(href.tasksByEmployment("full_time"), "#/tasks?employment=full_time");
+  assert.equal(href.newTaskWithEmployment("part_time"), "#/tasks/new?employment=part_time");
 });
 
 test("existing task routes still parse", () => {

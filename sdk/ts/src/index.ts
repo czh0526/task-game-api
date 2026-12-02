@@ -15,14 +15,12 @@ export {
   IdempotencyConflictError,
   InsufficientCreditsError,
   InvalidArgumentError,
-  MULTIPLE_SUBMISSIONS_PREFIX,
   NotFoundError,
   TaskGameError,
   UnauthorizedError,
   UnavailableError,
   isIdempotencyConflict,
   isTaskGameError,
-  submissionIdsFromConfirmError,
 } from "./errors.js";
 
 export { PROTOCOL_VERSION, protocolOperations } from "./operations.js";
@@ -37,7 +35,6 @@ export {
 } from "./webhook.js";
 
 export type {
-  AcceptTaskBody,
   Acceptance,
   CancelTaskBody,
   AssigneePolicy,
@@ -50,9 +47,6 @@ export type {
   MarkChatReadBody,
   DirectChatCreate,
   GroupChatCreate,
-  CollaborativeRole,
-  CollaborativeSettings,
-  CompetitiveSettings,
   ConfirmTaskBody,
   DisputeTaskBody,
   Invite,
@@ -60,7 +54,6 @@ export type {
   InviteStatus,
   InviteUsersBody,
   SetAssigneesBody,
-  DropoutRule,
   EscrowAccount,
   EscrowEntry,
   EscrowEntryType,
@@ -87,10 +80,7 @@ export type {
   ResolutionOutcome,
   ResolveProposal,
   ReviseTaskBody,
-  RoleStatus,
   ScoreChange,
-  SettlementMode,
-  SettlementRule,
   SplitLine,
   Submission,
   SubmissionCreate,
@@ -98,7 +88,7 @@ export type {
   Task,
   TaskAttributes,
   TaskCreate,
-  TaskKind,
+  TaskEmployment,
   TaskList,
   TaskRecurrence,
   TaskStatus,

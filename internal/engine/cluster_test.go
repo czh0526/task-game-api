@@ -13,7 +13,7 @@ import (
 )
 
 func TestSweepProcessesMoreThanFifty(t *testing.T) {
-	cfg := TimeoutConfig{OpenTimeout: time.Hour, StartTimeout: time.Hour, SeatTimeout: time.Hour, WinnerSelectHours: 1}
+	cfg := TimeoutConfig{OpenTimeout: time.Hour}
 	t.Run("sqlite", func(t *testing.T) {
 		eng, st, clk := newEngineWith(t, 1_000_000, WithTimeouts(cfg))
 		assertSweepAll(t, eng, st, clk)
@@ -108,67 +108,6 @@ func assertOneAutoSettle(t *testing.T, eng, eng2 *Engine, st store.Store, clk *c
 	exec, err := st.Users().Get(ctx, "usr_executor")
 	if err != nil || exec.Balance != 1_000_500 || exec.Ability != 10 {
 		t.Fatalf("executor %+v %v", exec, err)
-	}
-}
-
-func TestConcurrentSeatTimeout(t *testing.T) {
-	cfg := TimeoutConfig{OpenTimeout: time.Hour, StartTimeout: time.Hour, SeatTimeout: time.Hour, WinnerSelectHours: 1}
-	t.Run("sqlite", func(t *testing.T) {
-		eng, st, clk := newEngineWith(t, 1_000_000, WithTimeouts(cfg))
-		eng2 := New(st, "credits", WithClock(clk.Now), WithTimeouts(cfg))
-		assertOneSeatRefund(t, eng, eng2, st, clk)
-	})
-	t.Run("mysql", func(t *testing.T) {
-		st := mysql.OpenIsolated(t, 1_000_000)
-		clk := &clock{t: time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)}
-		eng := New(st, "credits", WithClock(clk.Now), WithTimeouts(cfg))
-		eng2 := New(st, "credits", WithClock(clk.Now), WithTimeouts(cfg))
-		assertOneSeatRefund(t, eng, eng2, st, clk)
-	})
-}
-
-func assertOneSeatRefund(t *testing.T, eng, eng2 *Engine, st store.Store, clk *clock) {
-	t.Helper()
-	ctx := context.Background()
-	created, err := eng.CreateTask(ctx, "usr_publisher", perSeatReq(clk))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.FundTask(ctx, "usr_publisher", &types.FundTaskReq{TaskId: created.Id}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.AcceptTask(ctx, "usr_design", &types.AcceptTaskReq{TaskId: created.Id, RoleId: "design"}); err != nil {
-		t.Fatal(err)
-	}
-	clk.t = clk.t.Add(2 * time.Hour)
-	runBoth(t, func() error { _, err := eng.AutoSettleDue(ctx); return err }, func() error { _, err := eng2.AutoSettleDue(ctx); return err })
-	got, err := eng.GetTask(ctx, created.Id)
-	if err != nil || got.Escrow == nil || got.Escrow.Held != 300 {
-		t.Fatalf("held %+v %v", got, err)
-	}
-	refunds := 0
-	for _, entry := range got.Escrow.Entries {
-		if entry.Type == model.EscrowRefund {
-			refunds++
-			if entry.Amount != 200 {
-				t.Fatalf("refund %+v", entry)
-			}
-		}
-	}
-	if refunds != 1 {
-		t.Fatalf("refunds %d entries %+v", refunds, got.Escrow.Entries)
-	}
-	pub, err := st.Users().Get(ctx, "usr_publisher")
-	if err != nil || pub.Balance != 999_700 {
-		t.Fatalf("publisher %+v %v", pub, err)
-	}
-	for _, role := range got.Collaborative.Roles {
-		if role.Id == "copy" && role.Status != model.RoleRefunded {
-			t.Fatalf("copy %+v", role)
-		}
-		if role.Id == "design" && role.Status != model.RoleFilled {
-			t.Fatalf("design %+v", role)
-		}
 	}
 }
 

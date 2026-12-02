@@ -40,7 +40,6 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
     title TEXT NOT NULL,
     description TEXT NOT NULL,
     -- JSON array of task keywords (strings), used for homepage categorization.
@@ -58,10 +57,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     acceptance_constraints TEXT NOT NULL,
     review_hours INTEGER NOT NULL,
     assignee_policy TEXT NOT NULL,
-    competitive TEXT,
-    collaborative TEXT,
     executor_ids TEXT NOT NULL,
-    winning_submission_id TEXT,
     review_deadline TEXT,
     escrow_id TEXT NOT NULL DEFAULT '',
     dispute_reason TEXT NOT NULL DEFAULT '',
@@ -71,8 +67,6 @@ CREATE TABLE IF NOT EXISTS tasks (
     chat_id TEXT NOT NULL DEFAULT '',
     funded_at TEXT,
     start_deadline TEXT,
-    winner_select_deadline TEXT,
-    dispute_role_id TEXT NOT NULL DEFAULT '',
     resolve_json TEXT NOT NULL DEFAULT '',
     max_revisions INTEGER NOT NULL DEFAULT 3,
     created_at TEXT NOT NULL,
@@ -93,7 +87,6 @@ CREATE TABLE IF NOT EXISTS submissions (
     -- legacy readers still see valid JSON. Reads prefer the ref.
     payload_ref TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
-    role_id TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'current',
     created_at TEXT NOT NULL
 );
@@ -176,7 +169,6 @@ CREATE TABLE IF NOT EXISTS invites (
     id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
-    role_id TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL

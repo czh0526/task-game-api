@@ -249,7 +249,7 @@ func TestTaskDomainPhysicalCutover(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := st.Tasks().Insert(ctx, model.Task{
-		ID: taskID, Kind: model.KindExclusive, Title: "drill", Status: model.StatusOpen,
+		ID: taskID, Title: "drill", Status: model.StatusOpen,
 		PublisherID: "usr_a", CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}); err != nil {
 		t.Fatal(err)

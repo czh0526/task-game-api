@@ -9,11 +9,8 @@ import {
   MILESTONE_STATUS_LABEL,
   PAYMENT_MODE_LABEL,
   RECURRENCE_LABEL,
-  ROLE_STATUS_LABEL,
-  SETTLEMENT_MODE_LABEL,
   STATUS_LABEL,
   URGENCY_LABEL,
-  confirmFailure,
   executorRequirementLabel,
   formatCredits,
   formatError,
@@ -24,14 +21,10 @@ import { InvitePicker } from "../friends";
 import { SenderName, UserRef } from "../names";
 import { href } from "../route";
 import {
-  canInviteSeat,
   canEditAssignees,
   canInviteTask,
-  canRemoveSeat,
   cancelReason,
   confirmTaskBody,
-  currentSubmissionsForMilestone,
-  inReviewMilestoneSubmissionId,
   inviteUserIds,
   milestoneConfirmBlock,
   milestoneNextStep,
@@ -39,7 +32,7 @@ import {
   submitMilestoneField,
 } from "../stageLoop";
 import { stageTone, viewerHint, viewerLabel, viewerRole } from "../taskDetailView";
-import { Button, ErrorNote, Field, IdText, KindPill, Screen, StatusPill, cx } from "../ui";
+import { Button, ErrorNote, Field, IdText, Screen, StatusPill, cx } from "../ui";
 
 export function TaskDetail({ id }: { id: string }) {
   const { client, clientError, settings } = useApp();
@@ -48,9 +41,6 @@ export function TaskDetail({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
-  const [submissionIds, setSubmissionIds] = useState<string[] | null>(null);
-  const [chosen, setChosen] = useState("");
-  const [roleId, setRoleId] = useState("");
   const [submitMilestoneId, setSubmitMilestoneId] = useState("");
   const [confirmMilestoneId, setConfirmMilestoneId] = useState("");
   const [reason, setReason] = useState("");
@@ -59,7 +49,6 @@ export function TaskDetail({ id }: { id: string }) {
   const [inviteUser, setInviteUser] = useState("");
   const [editingAssignees, setEditingAssignees] = useState(false);
   const [assigneeDraft, setAssigneeDraft] = useState("");
-  const [seatInviteUsers, setSeatInviteUsers] = useState<Record<string, string>>({});
   const [chatText, setChatText] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [chatNote, setChatNote] = useState<string | null>(null);
@@ -84,18 +73,6 @@ export function TaskDetail({ id }: { id: string }) {
       });
     return () => ac.abort();
   }, [client, id]);
-
-  useEffect(() => {
-    if (!task) return;
-    const open = (task.collaborative?.roles ?? []).filter((role) => (role.status ?? "open") === "open");
-    setRoleId((prev) => (open.some((role) => role.id === prev) ? prev : (open[0]?.id ?? "")));
-    const stageId =
-      task.payment.mode === "milestone"
-        ? (task.payment.milestones ?? []).find((milestone) => milestone.status === "submitted")?.id
-        : undefined;
-    const current = currentSubmissionsForMilestone(task, stageId);
-    setChosen((prev) => (current.some((item) => item.id === prev) ? prev : (current[0]?.id ?? "")));
-  }, [task]);
 
   useEffect(() => {
     if (!client || !signedIn) return;
@@ -135,24 +112,7 @@ export function TaskDetail({ id }: { id: string }) {
     try {
       const next = await fn();
       setTask(next);
-      if (name === "confirm") setSubmissionIds(null);
     } catch (err) {
-      if (name === "confirm") {
-        const failure = confirmFailure(err);
-        if (failure.submissionIds) {
-          setSubmissionIds(failure.submissionIds);
-          setChosen((prev) => (failure.submissionIds?.includes(prev) ? prev : (failure.submissionIds?.[0] ?? "")));
-          setError(failure.text);
-          if (client) {
-            try {
-              setTask(await client.getTask(id));
-            } catch {
-              // keep the task we already showed
-            }
-          }
-          return;
-        }
-      }
       setError(formatError(err));
     } finally {
       setPending(null);
@@ -185,43 +145,6 @@ export function TaskDetail({ id }: { id: string }) {
   }
 
   const me = settings.userId;
-  const mode = settlementMode(task);
-  const taskId = task.id;
-
-  async function inviteSeat(roleId: string) {
-    const ids = inviteUserIds(seatInviteUsers[roleId] ?? "");
-    if (ids.length === 0 || !client) return;
-    setPending(`seat-invite-${roleId}`);
-    setError(null);
-    try {
-      await client.createTaskInvites(
-        taskId,
-        { user_ids: ids, role_id: roleId },
-        { idempotencyKey: createIdempotencyKey(`invite-${roleId}`) },
-      );
-      setSeatInviteUsers((current) => ({ ...current, [roleId]: "" }));
-      setTask(await client.getTask(taskId));
-    } catch (err) {
-      setError(formatError(err));
-    } finally {
-      setPending(null);
-    }
-  }
-
-  async function removeSeat(roleId: string) {
-    if (!client) return;
-    if (!window.confirm(`删除席位 ${roleId}？该席位托管的份额会退回雇主，绑定在该席位上的邀请会被删除。`)) return;
-    setPending(`seat-remove-${roleId}`);
-    setError(null);
-    try {
-      await client.removeSeat(taskId, roleId, { idempotencyKey: createIdempotencyKey(`remove-${roleId}`) });
-      setTask(await client.getTask(taskId));
-    } catch (err) {
-      setError(formatError(err));
-    } finally {
-      setPending(null);
-    }
-  }
 
   const pendingMilestones = (task.payment.milestones ?? []).filter((milestone) => (milestone.status ?? "pending") === "pending");
   const submittedMilestones = (task.payment.milestones ?? []).filter((milestone) => milestone.status === "submitted");
@@ -231,25 +154,17 @@ export function TaskDetail({ id }: { id: string }) {
   const confirmStageId = submittedMilestones.some((milestone) => milestone.id === confirmMilestoneId)
     ? confirmMilestoneId
     : (submittedMilestones[0]?.id ?? "");
-  const reviewMilestoneId = task.payment.mode === "milestone" ? confirmStageId || undefined : undefined;
-  const reviewSubmissions = currentSubmissionsForMilestone(task, reviewMilestoneId);
-  const openRoles = (task.collaborative?.roles ?? []).filter((role) => (role.status ?? "open") === "open");
-  const mySeat = (task.collaborative?.roles ?? []).find(
-    (role) => role.assignee_user_id === me && (role.status === "filled" || role.status === "submitted"),
-  );
 
   // Only the operations that are legal for this status and this viewer are
   // rendered in the main column. Everything else lives in the panels below.
   const canFund = fundReason(task, me) === null;
-  const canStart = task.kind === "collaborative" && startReason(task, me) === null;
-  const canConfirm = mode !== "per_seat" && confirmReason(task, me) === null;
+  const canConfirm = confirmReason(task, me) === null;
   const canRevise = reviseReasonOf(task, me) === null;
   const canCancel = cancelReason(task, me) === null;
   const canDispute = disputeReason(task, me) === null;
-  const canAccept = acceptReason(task, me, roleId) === null;
+  const canAccept = acceptReason(task, me) === null;
   const canSubmit = submitReason(task, me) === null;
-  const canDropout = dropoutReason(task, me) === null;
-  const disputed = task.status === "disputed" || Boolean(task.dispute_role_id);
+  const disputed = task.status === "disputed";
   const canResolve = disputed && resolveReason(task, me) === null;
   const canArbitrate = disputed && isArbiter;
   const canInvite = canInviteTask(me, task);
@@ -257,8 +172,8 @@ export function TaskDetail({ id }: { id: string }) {
   const hasSpecificAssignees =
     task.assignee_policy?.type === "specific" && (task.assignee_policy.user_ids ?? []).length > 0;
   const operationCount =
-    Number(canFund) + Number(canStart) + Number(canConfirm) + Number(canRevise) + Number(canCancel) +
-    Number(canDispute) + Number(canAccept) + Number(canSubmit) + Number(canDropout) +
+    Number(canFund) + Number(canConfirm) + Number(canRevise) + Number(canCancel) +
+    Number(canDispute) + Number(canAccept) + Number(canSubmit) +
     Number(canResolve) + Number(canArbitrate) + Number(canInvite) + Number(canEdit);
   const role = viewerRole(task, me);
   const tone = stageTone(task.status);
@@ -267,7 +182,6 @@ export function TaskDetail({ id }: { id: string }) {
     <Screen title={task.title} className="task-detail-page">
       <div className="task-top">
         <StatusPill status={task.status} />
-        <KindPill kind={task.kind} />
         <IdText value={task.id} />
         <a className="btn ghost" href={href.tasks}>
           返回列表
@@ -340,34 +254,8 @@ export function TaskDetail({ id }: { id: string }) {
                 </Operation>
               ) : null}
 
-              {canStart ? (
-                <Operation title="开始服务" description="席位已经坐满，开始后服务者可以通知完成。" primary>
-                  <Button
-                    type="button"
-                    kind="primary"
-                    pending={pending === "start"}
-                    disabled={pending !== null}
-                    onClick={() => void run("start", () => client.startTask(task.id, { idempotencyKey: createIdempotencyKey("start") }))}
-                  >
-                    开始服务
-                  </Button>
-                </Operation>
-              ) : null}
-
               {canAccept ? (
                 <Operation title="接单" description="接下这项家政需求，成为服务者。" primary>
-                  {task.kind === "collaborative" ? (
-                    <Field label="选择席位" hint="选一个空席。邀请会绑定席位，接单后自动落到该席。">
-                      <select value={roleId} onChange={(event) => setRoleId(event.target.value)}>
-                        {openRoles.length === 0 ? <option value="">没有空席</option> : null}
-                        {openRoles.map((seat) => (
-                          <option key={seat.id} value={seat.id}>
-                            {seat.id} · {seat.name} · {seat.share_bps} bps
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  ) : null}
                   <Button
                     type="button"
                     kind="primary"
@@ -375,11 +263,7 @@ export function TaskDetail({ id }: { id: string }) {
                     disabled={pending !== null}
                     onClick={() =>
                       void run("accept", () =>
-                        client.acceptTask(
-                          task.id,
-                          task.kind === "collaborative" ? { role_id: roleId } : {},
-                          { idempotencyKey: createIdempotencyKey("accept") },
-                        ),
+                        client.acceptTask(task.id, { idempotencyKey: createIdempotencyKey("accept") }),
                       )
                     }
                   >
@@ -445,32 +329,6 @@ export function TaskDetail({ id }: { id: string }) {
                       </select>
                     </Field>
                   ) : null}
-                  {task.kind === "competitive" ? (
-                    <div className="picker">
-                      <p className="hint">
-                        选择一位服务者作为结算对象；只有一位时会自动带上。
-                        {task.winner_select_deadline
-                          ? ` 选赢家截止 ${formatTime(task.winner_select_deadline)}，超时会退回托管。`
-                          : ""}
-                      </p>
-                      <fieldset>
-                        <legend>submission_id</legend>
-                        {reviewSubmissions.map((submission) => (
-                          <label key={submission.id} className="choice">
-                            <input
-                              type="radio"
-                              name="submission"
-                              value={submission.id}
-                              checked={chosen === submission.id}
-                              onChange={() => setChosen(submission.id)}
-                            />
-                            <UserRef userId={submission.executor_id} nameOnly />
-                            <code className="mono">{submission.id}</code>
-                          </label>
-                        ))}
-                      </fieldset>
-                    </div>
-                  ) : null}
                   <Button
                     type="button"
                     kind="primary"
@@ -478,13 +336,13 @@ export function TaskDetail({ id }: { id: string }) {
                     disabled={pending !== null}
                     onClick={() =>
                       void run("confirm", () => {
-                        const body = confirmTaskBody(task, chosen, confirmStageId, submissionIds);
+                        const body = confirmTaskBody(task, confirmStageId);
                         if (typeof body === "string") throw new Error(body);
                         return client.confirmTask(task.id, body, { idempotencyKey: createIdempotencyKey("confirm") });
                       })
                     }
                   >
-                    {task.payment.mode === "milestone" ? "发起本阶段结算" : submissionIds ? "按所选服务者结算" : "发起结算"}
+                    {task.payment.mode === "milestone" ? "发起本阶段结算" : "发起结算"}
                   </Button>
                 </Operation>
               ) : null}
@@ -504,24 +362,10 @@ export function TaskDetail({ id }: { id: string }) {
                         setError("请填写修改原因");
                         return;
                       }
-                      const stageSubmission = inReviewMilestoneSubmissionId(task, chosen);
-                      if (stageSubmission === null) {
-                        setError("没有可退回的阶段完成通知");
-                        return;
-                      }
-                      const current = (task.submissions ?? []).filter((submission) => submission.status === "current");
-                      const submittedSeats = (task.collaborative?.roles ?? []).filter((role) => role.status === "submitted");
-                      const submissionId =
-                        stageSubmission ??
-                        (task.kind === "competitive" && current.length === 1 ? current[0]?.id : chosen || undefined);
                       void run("revise", () =>
                         client.reviseTask(
                           task.id,
-                          {
-                            reason: text,
-                            role_id: task.kind === "collaborative" && submittedSeats.length === 1 ? submittedSeats[0]?.id : undefined,
-                            submission_id: submissionId,
-                          },
+                          { reason: text },
                           { idempotencyKey: createIdempotencyKey("revise") },
                         ),
                       );
@@ -584,12 +428,7 @@ export function TaskDetail({ id }: { id: string }) {
                         void run("resolve", () =>
                           client.resolveTask(
                             task.id,
-                            {
-                              outcome,
-                              reason: reason.trim() || undefined,
-                              role_id: task.dispute_role_id || undefined,
-                              submission_id: task.kind === "competitive" ? chosen || undefined : undefined,
-                            },
+                            { outcome, reason: reason.trim() || undefined },
                             { idempotencyKey: createIdempotencyKey("resolve") },
                           ),
                         )
@@ -608,12 +447,7 @@ export function TaskDetail({ id }: { id: string }) {
                         void run("arbitrate", () =>
                           client.arbitrateTask(
                             task.id,
-                            {
-                              outcome,
-                              reason: reason.trim(),
-                              role_id: task.dispute_role_id || undefined,
-                              submission_id: task.kind === "competitive" ? chosen || undefined : undefined,
-                            },
+                            { outcome, reason: reason.trim() },
                             { idempotencyKey: createIdempotencyKey("arbitrate") },
                           ),
                         )
@@ -628,24 +462,6 @@ export function TaskDetail({ id }: { id: string }) {
                 </Operation>
               ) : null}
 
-              {canDropout ? (
-                <Operation title="退出席位" description="放弃当前席位，佣金与能力分记为零。" danger>
-                  {mySeat ? <p className="hint">你占着 {mySeat.id}，退出后同一席位可以被别人接单。</p> : null}
-                  <Button
-                    type="button"
-                    kind="danger"
-                    pending={pending === "dropout"}
-                    disabled={pending !== null}
-                    onClick={() => {
-                      if (!window.confirm("退出后该席位回到 open，佣金和能力分记为 0。继续？")) return;
-                      void run("dropout", () => client.dropoutTask(task.id, { idempotencyKey: createIdempotencyKey("dropout") }));
-                    }}
-                  >
-                    退出席位
-                  </Button>
-                </Operation>
-              ) : null}
-
               {canCancel ? (
                 <Operation title="取消任务" description="终止任务，未支付的托管退回雇主。" danger>
                   <Field label="取消原因（可选）">
@@ -657,7 +473,7 @@ export function TaskDetail({ id }: { id: string }) {
                     pending={pending === "cancel"}
                     disabled={pending !== null}
                     onClick={() => {
-                      if (!window.confirm("取消后，未开始或未通知完成的托管会退回雇主。已通知完成的席位不会被这条路径取消。继续？")) return;
+                      if (!window.confirm("取消后，未支付的托管会退回雇主；已有完成通知的任务不能取消。继续？")) return;
                       void run("cancel", () =>
                         client.cancelTask(task.id, { reason: reason.trim() || undefined }, { idempotencyKey: createIdempotencyKey("cancel") }),
                       );
@@ -795,11 +611,9 @@ export function TaskDetail({ id }: { id: string }) {
             <Fact label="结算" value={PAYMENT_MODE_LABEL[task.payment.mode] ?? task.payment.mode} />
             <Fact label="雇主" value={<UserRef userId={task.publisher_id} nameOnly />} />
             <Fact
-              label={task.kind === "collaborative" ? "席位" : "服务者"}
+              label="服务者"
               value={
-                task.kind === "collaborative" ? (
-                  `${(task.collaborative?.roles ?? []).filter((r) => r.status === "filled" || r.status === "submitted").length} / ${task.collaborative?.roles?.length ?? 0} 已占`
-                ) : (task.executor_ids ?? []).length === 0 ? (
+                (task.executor_ids ?? []).length === 0 ? (
                   "尚未接单"
                 ) : (
                   <span className="person-list">
@@ -844,140 +658,8 @@ export function TaskDetail({ id }: { id: string }) {
               ))}
             </div>
           ) : null}
-          {task.kind === "collaborative" && mode ? (
-            <p className="summary-note">席位结算：{SETTLEMENT_MODE_LABEL[mode] ?? mode}</p>
-          ) : null}
         </aside>
       </div>
-
-      {task.collaborative ? (
-        <Panel
-          title="席位与分工"
-          badge={`${(task.collaborative.roles ?? []).filter((r) => r.status === "filled" || r.status === "submitted").length}/${task.collaborative.roles?.length ?? 0} 已占`}
-          open={task.status === "open" || task.status === "active"}
-        >
-          <p className="hint">
-            每个席位独立邀请和结算。空席可以邀请指定用户（邀请绑定该席位，接单后落到该席）；雇主也可以删除空席，份额退回并清除绑定邀请。
-          </p>
-          <div className="table-scroll">
-            <table className="seat-table">
-              <thead>
-                <tr>
-                  <th>席位</th>
-                  <th>名称</th>
-                  <th>份额</th>
-                  <th>状态</th>
-                  <th>服务者</th>
-                  <th>邀请 / 删除</th>
-                  {mode === "per_seat" ? <th>结算</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {task.collaborative.roles.map((seat) => {
-                  const action = perSeatRowAction(task, me, seat.status);
-                  return (
-                    <tr key={seat.id} className={seat.assignee_user_id === me ? "mine-row" : undefined}>
-                      <td><IdText value={seat.id} /></td>
-                      <td>{seat.name}</td>
-                      <td>{seat.share_bps} <span className="en">{(seat.share_bps / 100).toFixed(2)}%</span></td>
-                      <td>
-                        {ROLE_STATUS_LABEL[seat.status ?? "open"] ?? seat.status}{" "}
-                        <span className="en">{seat.status ?? "open"}</span>
-                      </td>
-                      <td>{seat.assignee_user_id ? <WorkerChip userId={seat.assignee_user_id} /> : "—"}</td>
-                      <td className="seat-invite">
-                        {canInviteSeat(me, task, seat.status) ? (
-                          <InvitePicker
-                            value={seatInviteUsers[seat.id] ?? ""}
-                            onChange={(next) =>
-                              setSeatInviteUsers((current) => ({ ...current, [seat.id]: next }))
-                            }
-                            disabled={pending !== null}
-                            label={`邀请 ${seat.name || seat.id}`}
-                          />
-                        ) : null}
-                        {canInviteSeat(me, task, seat.status) ? (
-                          <Button
-                            type="button"
-                            kind="primary"
-                            className="compact"
-                            pending={pending === `seat-invite-${seat.id}`}
-                            disabled={pending !== null || inviteUserIds(seatInviteUsers[seat.id] ?? "").length === 0}
-                            onClick={() => void inviteSeat(seat.id)}
-                          >
-                            邀请
-                          </Button>
-                        ) : null}
-                        {canRemoveSeat(me, task, seat.status, seat.assignee_user_id) ? (
-                          <Button
-                            type="button"
-                            kind="danger"
-                            className="compact"
-                            pending={pending === `seat-remove-${seat.id}`}
-                            disabled={pending !== null}
-                            onClick={() => void removeSeat(seat.id)}
-                          >
-                            删除席位
-                          </Button>
-                        ) : null}
-                        {!canInviteSeat(me, task, seat.status) && !canRemoveSeat(me, task, seat.status, seat.assignee_user_id)
-                          ? "—"
-                          : null}
-                      </td>
-                      {mode === "per_seat" ? (
-                        <td className="seat-action">
-                          {action === "pay" ? (
-                            <Button
-                              type="button"
-                              kind="primary"
-                              className="compact"
-                              pending={pending === `seat-${seat.id}`}
-                              disabled={pending !== null}
-                              onClick={() =>
-                                void run(`seat-${seat.id}`, () =>
-                                  client.confirmTask(
-                                    task.id,
-                                    { role_id: seat.id },
-                                    { idempotencyKey: createIdempotencyKey(`confirm-${seat.id}`) },
-                                  ),
-                                )
-                              }
-                            >
-                              发起结算
-                            </Button>
-                          ) : null}
-                          {action === "refund" ? (
-                            <Button
-                              type="button"
-                              kind="danger"
-                              className="compact"
-                              pending={pending === `seat-${seat.id}`}
-                              disabled={pending !== null}
-                              onClick={() => {
-                                if (!window.confirm(`退回 ${seat.id} 的份额给雇主？这一席不会支付服务者。`)) return;
-                                void run(`seat-${seat.id}`, () =>
-                                  client.confirmTask(
-                                    task.id,
-                                    { role_id: seat.id },
-                                    { idempotencyKey: createIdempotencyKey(`refund-${seat.id}`) },
-                                  ),
-                                );
-                              }}
-                            >
-                              退回该席
-                            </Button>
-                          ) : null}
-                          {action === null ? "—" : null}
-                        </td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-      ) : null}
 
       {task.payment.mode === "milestone" ? (
         <Panel title="阶段进度" badge={`${(task.payment.milestones ?? []).filter((m) => m.status === "released").length}/${task.payment.milestones?.length ?? 0} 已拨付`} open={task.status === "in_review"}>
@@ -1019,7 +701,6 @@ export function TaskDetail({ id }: { id: string }) {
               <li key={submission.id}>
                 <div className="submission-head">
                   <IdText value={submission.id} /> · <UserRef userId={submission.executor_id} nameOnly />
-                  {submission.role_id ? <> · 席位 <IdText value={submission.role_id} /></> : null}
                   {submission.milestone_id ? <> · 阶段 <IdText value={submission.milestone_id} /></> : null}
                   <span className="submission-status">{submission.status === "current" ? "当前" : "已作废"}</span>
                 </div>
@@ -1156,19 +837,7 @@ export function TaskDetail({ id }: { id: string }) {
           <Fact label="开放截止" value={formatTime(task.open_deadline)} raw={task.open_deadline ?? undefined} />
           <Fact label="开始截止" value={formatTime(task.start_deadline)} raw={task.start_deadline ?? undefined} />
           <Fact label="评审截止" value={formatTime(task.review_deadline)} raw={task.review_deadline ?? undefined} />
-          <Fact label="选赢家截止" value={formatTime(task.winner_select_deadline)} raw={task.winner_select_deadline ?? undefined} />
-          <Fact label="胜出服务者" value={<IdText value={task.winning_submission_id} />} />
-          {task.kind === "competitive" ? (
-            <Fact label="竞争" value={`${task.competitive?.slots ?? "—"} 个名额 · ${task.competitive?.settlement_rule ?? "winner_take_all"}`} />
-          ) : null}
-          {task.kind === "collaborative" ? <Fact label="退出规则" value={task.collaborative?.on_dropout ?? "replace"} /> : null}
         </div>
-        {(task.kind === "competitive" || task.kind === "collaborative") && signedIn ? (
-          <p className="hint">
-            开发配置只有一把服务者密钥 dev-executor-key（usr_executor）。第二个服务者可以执行{" "}
-            <code className="mono">make token USER_ID=usr_extra</code>，切换鉴权后来接单或通知完成。
-          </p>
-        ) : null}
       </Panel>
     </Screen>
   );
@@ -1238,35 +907,8 @@ function fundReason(task: Task, me: string): string | null {
   return null;
 }
 
-function startReason(task: Task, me: string): string | null {
-  const mode = settlementMode(task);
-  if (mode === null) return "只有统一结算的协作任务需要开始";
-  if (mode === "per_seat") return "分别结算不需要开始，入席后即可通知完成";
-  if (me !== task.publisher_id) return "只有雇主可以开始";
-  if (task.status === "active" || task.status === "in_review") return "任务已经开始";
-  if (task.status !== "open") return "只有 open 可以开始";
-  const open = (task.collaborative?.roles ?? []).filter((role) => (role.status ?? "open") === "open");
-  if (open.length > 0) return "坐满后才能开始";
-  return null;
-}
-
-function perSeatRowAction(task: Task, me: string, status: string | undefined): "pay" | "refund" | null {
-  if (settlementMode(task) !== "per_seat") return null;
-  if (me !== task.publisher_id) return null;
-  if (task.status !== "open" && task.status !== "active" && task.status !== "in_review") return null;
-  const seat = status || "open";
-  if (seat === "submitted") return "pay";
-  if (seat === "open" || seat === "dropped") return "refund";
-  return null;
-}
-
 function confirmReason(task: Task, me: string): string | null {
   if (me !== task.publisher_id) return "只有雇主可以发起结算";
-  const mode = settlementMode(task);
-  if (mode === "unified") {
-    if (task.status === "open") return "统一结算要先开始，并等全部席位通知完成";
-    if (task.status === "active") return "还有席位未通知完成或未坐满，结算会失败";
-  }
   if (task.status !== "in_review") return "只有待结算状态可以发起结算";
   return milestoneConfirmBlock(task);
 }
@@ -1277,60 +919,20 @@ function disputeReason(task: Task, me: string): string | null {
   return null;
 }
 
-function acceptReason(task: Task, me: string, roleId: string): string | null {
+function acceptReason(task: Task, me: string): string | null {
   if (!me) return "请在左侧填写当前用户 id";
   if (me === task.publisher_id) return "雇主不能接单自己的任务";
-  if (task.kind === "collaborative") {
-    if (
-      (task.collaborative?.roles ?? []).some(
-        (role) => role.assignee_user_id === me && (role.status === "filled" || role.status === "submitted"),
-      )
-    ) {
-      return "你已经占了一个席位";
-    }
-    if (task.status !== "open" && task.status !== "active") return "当前状态不能接单";
-    if (!roleId) return "没有可接单的空席";
-    return null;
-  }
   if ((task.executor_ids ?? []).includes(me)) return "你已经接单过";
-  if (task.kind === "exclusive") {
-    if (task.status !== "open") return "单人任务只有 open 可以接单";
-    return null;
-  }
-  if (task.status !== "open" && task.status !== "active") return "当前状态不能接单";
-  const slots = task.competitive?.slots ?? 0;
-  if ((task.executor_ids ?? []).length >= slots) return "竞争名额已满";
+  if (task.status !== "open") return "任务只有 open 时可以接单";
+  if ((task.executor_ids ?? []).length > 0) return "任务已经有服务者";
   return null;
 }
 
 function submitReason(task: Task, me: string): string | null {
   if (!me) return "请在左侧填写当前用户 id";
-  if (task.kind === "collaborative") {
-    const mine = (task.collaborative?.roles ?? []).find((role) => role.assignee_user_id === me);
-    if (!mine) return "只有当前席位的服务者可以通知完成";
-    if (mine.status === "submitted") return "你已经通知过完成";
-    if (mine.status !== "filled") return "你没有可通知完成的席位";
-    if (settlementMode(task) === "unified" && task.status === "open") return "统一结算要等雇主开始";
-    if (task.status !== "active" && task.status !== "in_review") return "任务需要处于进行中";
-    return null;
-  }
   if (!(task.executor_ids ?? []).includes(me)) return "只有服务者可以通知完成";
   if (task.payment.mode === "milestone") return milestoneSubmitBlock(task);
-  if (task.kind === "competitive") {
-    if (task.status !== "active" && task.status !== "in_review") return "竞争任务在进行中或待结算时可以通知完成";
-    return null;
-  }
   if (task.status !== "active") return "任务需要处于进行中";
-  return null;
-}
-
-function dropoutReason(task: Task, me: string): string | null {
-  if (task.kind !== "collaborative") return "只有协作任务可以退出";
-  if (task.status !== "open" && task.status !== "active") return "只有 open 或 active 时可以退出";
-  const submitted = (task.collaborative?.roles ?? []).find((role) => role.assignee_user_id === me && role.status === "submitted");
-  if (submitted) return "已通知完成的席位不能退出";
-  const seat = (task.collaborative?.roles ?? []).find((role) => role.assignee_user_id === me && role.status === "filled");
-  if (!seat) return "你没有已入席的 role";
   return null;
 }
 
@@ -1339,15 +941,12 @@ function nextStep(task: Task): string {
     return task.cancel_code ? `任务已取消（${task.cancel_code}）。` : "任务已取消。";
   }
   if (task.status === "settled") return "任务已结算。";
-  if (task.status === "disputed" || task.dispute_role_id) return "争议中，可协商或等待裁定。";
+  if (task.status === "disputed") return "争议中，可协商或等待裁定。";
   if (task.status === "draft") return "等待雇主注资。";
   const stageStep = milestoneNextStep(task);
   if (stageStep) return stageStep;
-  const mode = settlementMode(task);
-  if (mode === "unified" && task.status === "open" && task.start_deadline) return "席位已坐满，等待雇主开始。";
   if (task.status === "open") return "等待服务者接单。";
   if (task.status === "active") return "等待服务者通知完成。";
-  if (task.status === "in_review" && task.kind === "competitive") return "等待雇主选定结算对象。";
   if (task.status === "in_review") return "等待雇主发起结算。";
   return "查看当前状态。";
 }
@@ -1355,21 +954,15 @@ function nextStep(task: Task): string {
 function reviseReasonOf(task: Task, me: string): string | null {
   if (me !== task.publisher_id) return "只有雇主可以请对方修改";
   if (task.status === "disputed") return "争议中请协商或等待裁定";
-  const submitted = (task.collaborative?.roles ?? []).some((role) => role.status === "submitted");
-  if (task.status === "in_review" || submitted) return null;
+  if (task.status === "in_review") return null;
   return "现在没有待结算的完成通知";
 }
 
 function resolveReason(task: Task, me: string): string | null {
-  if (task.status !== "disputed" && !task.dispute_role_id) return "只有争议中可以协商";
+  if (task.status !== "disputed") return "只有争议中可以协商";
   if (me === task.publisher_id) return null;
   if ((task.executor_ids ?? []).includes(me)) return null;
   return "只有雇主或服务者可以协商";
-}
-
-function settlementMode(task: Task): "per_seat" | "unified" | null {
-  if (task.kind !== "collaborative") return null;
-  return task.collaborative?.settlement_mode === "per_seat" ? "per_seat" : "unified";
 }
 
 /** Name plus a link to the public skill and resume page. */

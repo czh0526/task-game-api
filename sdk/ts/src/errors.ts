@@ -81,26 +81,3 @@ function readErrorBody(body: unknown): { code: string; message: string } | undef
   if (typeof record.code !== "string" || typeof record.message !== "string") return undefined;
   return { code: record.code, message: record.message };
 }
-
-/**
- * Prefix of the 400 invalid_argument message from confirm when a competitive
- * task has more than one submission. v0.1 task bodies do not list submissions;
- * scripts/smoke.sh reads the ids from this sentence, in created_at order.
- */
-export const MULTIPLE_SUBMISSIONS_PREFIX = "submission_id is required when multiple submissions exist: ";
-
-/**
- * Returns submission ids from a competitive confirm that omitted submission_id.
- * Undefined when `error` is a different failure.
- */
-export function submissionIdsFromConfirmError(error: unknown): string[] | undefined {
-  if (!(error instanceof InvalidArgumentError)) return undefined;
-  if (error.status !== 400) return undefined;
-  if (!error.message.startsWith(MULTIPLE_SUBMISSIONS_PREFIX)) return undefined;
-  const ids = error.message
-    .slice(MULTIPLE_SUBMISSIONS_PREFIX.length)
-    .split(",")
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
-  return ids.length > 0 ? ids : undefined;
-}

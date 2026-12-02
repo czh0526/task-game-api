@@ -48,8 +48,7 @@ run:
 	go run . $(GOARGS)
 
 # The API must already be listening (make run). scripts/smoke.sh covers
-# exclusive, competitive winner_take_all, collaborative on_dropout=replace,
-# and exclusive/competitive milestone payments.
+# Basic happy path, milestone payments, and assignee policies are covered.
 smoke:
 	bash scripts/smoke.sh
 

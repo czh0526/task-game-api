@@ -4,20 +4,14 @@ Simulated-escrow HTTP API for the Task Game Open Protocol. The contract is [`api
 
 Credits are simulated. There is no payment provider. Locked v0.1 rules:
 
-- `competitive.settlement_rule` is `winner_take_all`
-- `collaborative.on_dropout` is `replace` (the exitee gets 0 commission and 0 ability)
-- collaborative `roles[]` may include `quantity` (default 1). `share_bps` is the template total and still sums to 10000. The server expands seats. Omitting `quantity` keeps the old flat role list.
-- `collaborative.settlement_mode` is `per_seat` or `unified` (default). Unified stays `open` until the publisher starts a full task, then one confirm after every seat submits. Per-seat confirm pays one `role_id` and leaves the rest held. Omitting the field means unified.
 - acceptance is executor submit, then publisher confirm
-- `review_hours` defaults to 72; exclusive tasks auto-settle when that review window passes
-- a competitive task with exactly one current submission still auto-settles at `review_deadline`. More than one does not guess a winner: `winner_select_deadline` is `review_deadline` plus `AutoSettle.WinnerSelectHours` (default 72), then the pool is refunded (`winner_select_timeout`)
-- `POST /tasks/{id}/cancel` refunds held funds when nobody has submitted. A per-seat task with submissions cancels only open or filled-but-unsubmitted seats. Submitted work returns 409 (revise, confirm, or dispute)
+- `review_hours` defaults to 72; tasks auto-settle when that review window passes
+- `POST /tasks/{id}/cancel` refunds held funds when nobody has submitted. Submitted work returns 409 (revise, confirm, or dispute)
 - `POST /tasks/{id}/revise` marks a submission superseded (default `acceptance.max_revisions` is 3) and returns that work to active
-- dispute still freezes. Per-seat dispute freezes only that seat's share. `POST /tasks/{id}/resolve` applies when both sides post the same outcome. `POST /tasks/{id}/arbitrate` is immediate and only for `Escrow.ArbiterUserIds` (dev user `usr_arbiter`, key `dev-arbiter-key`)
+- dispute still freezes. `POST /tasks/{id}/resolve` applies when both sides post the same outcome. `POST /tasks/{id}/arbitrate` is immediate and only for `Escrow.ArbiterUserIds` (dev user `usr_arbiter`, key `dev-arbiter-key`)
 - a full refund from resolve or arbitrate closes the task as `cancelled`. A payout closes it as `settled`. `escrow.unfreeze` is recorded before the release or refund
 - funding creates one task chat (`chat_id`); accept adds the executor. `GET /chats/{id}` and `GET /chats/{id}/messages` (oldest first) are member-only
-- task bodies include `submissions[]` (`current` or `superseded`). Competitive confirm picks `submission_id` from that list
-- open / start / seat timeouts default to 72h on the same ticker. `open_deadline`, `start_deadline`, `winner_select_deadline`, and per-seat `refund_deadline` are on the task. An accepted task with no current submission cancels at `acceptance.deadline`
+- `open_deadline` and `start_deadline` are on the task. An accepted task with no current submission cancels at `acceptance.deadline`
 - `assignee_policy` is enforced on accept. `specific` allows listed users or a pending invite; a declined invite blocks until re-invited. `GET /tasks?assignable=me` lists tasks the caller can accept. `GET /me/invites` is the inbox. Friendship does not change who can accept a task
 - mutual friends: `POST /friends/requests`. Already friends, or your own pending request, is 409. If the other user already asked you, that call accepts their request (200) instead of creating a second one. Groups are personal (50 per user, name 1–32 characters, a friend is in at most one). Unfriend clears both sides. Events `friend.requested`, `friend.accepted`, `friend.declined`, `friend.removed` go to the other party's webhooks
 - direct chats: `POST /chats` `{type: direct, user_id}` stores one 1:1 thread per pair. The other user must exist. Friendship is not required and is not created. Yourself is 400. An unknown user is 404. The first call inserts it and emits `chat.created`. A later call, including after unfriend, returns the same id (still 201). `Chat.type` is `task`, `direct`, or `group`. Unfriend does not remove members, so the thread stays readable and writable. Task chats stay on the task.
@@ -292,7 +286,7 @@ make run GOARGS="-f taskgame.yaml"      # 直接透传完整参数
 
 想要零依赖的本地调试，可复制配置把 `Store.Driver` 改成 `sqlite`（单连接文件，不能两个进程共用一个文件）；这不是默认路径。
 
-需要 MySQL 的测试（并发自动结算、并发席位超时退款、并发 webhook 投递、超过 50 条的超时扫描）在设置了 `TASKGAME_MYSQL_DSN` 时运行。账号要能 `CREATE DATABASE`。compose 里的 root 可以：
+需要 MySQL 的测试（并发自动结算、并发 webhook 投递、超过 50 条的超时扫描）在设置了 `TASKGAME_MYSQL_DSN` 时运行。账号要能 `CREATE DATABASE`。compose 里的 root 可以：
 
 ```bash
 export TASKGAME_MYSQL_DSN='root:123456@tcp(127.0.0.1:3306)/taskgame?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=false'
@@ -379,7 +373,7 @@ curl -s -X POST http://127.0.0.1:8891/v1/register \
   -d '{"email":"publisher@example.com","password":"password123"}'
 ```
 
-另开一个终端，对已经在听的服务跑三种任务（独占、竞争 `winner_take_all`、协作 `on_dropout=replace`）：
+另开一个终端，对已经在听的服务跑通用任务流程：
 
 ```bash
 bash scripts/smoke.sh
@@ -393,19 +387,17 @@ make smoke
 | --- | --- | --- |
 | `BASE` | `http://127.0.0.1:8891` | 服务地址 |
 | `PUB_KEY` | `dev-publisher-key` | 发布者 `X-Api-Key` |
-| `EXE_KEY` | `dev-executor-key` | 独占路径的执行者 `X-Api-Key` |
+| `EXE_KEY` | `dev-executor-key` | 执行者 `X-Api-Key` |
 | `CONFIG` | `etc/taskgame.yaml` | 给额外执行者签 JWT；须与服务的 `Auth.JwtSecret` 一致 |
 
-三条路径：
+通用流程：
 
-1. **exclusive**：创建 → 注资 → 接受 → 提交 → 确认 → `settled`。同时检查幂等重放、积分、webhook 和 chat。
-2. **competitive**（`settlement_rule=winner_take_all`）：两个执行者都接受并提交。不带 `submission_id` 的确认返回 400，任务保持 `in_review`，托管不动。任务体的 `submissions[]` 按 `created_at` 列出每一份（`current` 或 `superseded`）。冒烟从这份列表里取赢家的 id 再确认。只有赢家拿到全部托管，任务 `settled`，输家能力分为 0。多份提交不会在 `review_deadline` 被猜成赢家；再过 `WinnerSelectHours`（默认 72）仍未选定就整笔退回（`winner_select_timeout`）。
-3. **collaborative**（`on_dropout=replace`，默认 `settlement_mode=unified`）：两个席位的 `share_bps` 使用接口已经要求的合计 10000（这里是 6000 与 4000，不带 `quantity`）。坐满后任务仍是 `open`，提交会被拒绝，直到发布者 `start`。开始后一人退出：佣金 0、能力分 0，该席位回到 `open`，另一席位仍是 `filled`，任务保持 `active`。替补入席后两席都提交，确认才按该 bps 结算（500 积分分成 300 与 200，退出者拿不到 release）。只提交一席时确认失败。另一条用一个角色 `quantity=4`、`share_bps=10000`（角色合计，不是每席）。服务端展开为 `writer_1`…`writer_4`，每席 2500。四席坐满、`start`、四席都提交后，500 积分各结算 125。第三条是 `per_seat`：一席提交并按 `role_id` 确认后只拨付该席，托管留下另一席的份额；第二席再提交、确认后任务才 `settled`。
+创建 → 注资 → 接受 → 提交 → 确认 → `settled`。同时检查幂等重放、积分、webhook 和 chat。
 
-72 小时自动结算不会替多份提交的竞争任务猜赢家。冒烟不等待 72 小时。同一条规则由单元测试拨钟覆盖（`review_hours` 设为 1，只为越过截止时间，不改变规则）：
+自动结算在 `review_deadline` 通过后结算。冒烟不等待 72 小时。同一条规则由单元测试拨钟覆盖（`review_hours` 设为 1，只为越过截止时间，不改变规则）：
 
 ```bash
-CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettleCompetitiveDoesNotPickWinner|TestAutoSettleExclusive'
+CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettle'
 ```
 
 配置项在 `etc/taskgame.yaml`：
@@ -419,7 +411,7 @@ CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettleCompetitiveDoesNotPi
 - `Store.Shards`：旧的消息分片原型，`> 1` 时启用；`Store.ShardDriver`、`Store.ShardDSNs`、`Store.ShardDSN`（含 `%d` 模板）见「消息分片（旧模式）」
 - `Escrow.InitialBalance`：用户第一次出现时记入的模拟积分（开发配置是 1000000）
 - `Webhook.Mode`：`log` 只记录签名，不发 HTTP；`post` 才真正 POST
-- `AutoSettle`：到 `review_deadline` 后自动结算。竞争任务如果有多份提交，不会猜赢家，保持 `in_review`
+- `AutoSettle`：到 `review_deadline` 后自动结算
 - `Scale.PubSub`：**默认 `redis`**，跨进程 SSE 信号总线；`Scale.InstanceID` 留空则每进程自动生成唯一 id（手写则必须互不相同），`Scale.Redis.Addr` / `Channel` 全部署一致。Redis 由 compose 启动，未启动则 API 启动失败。其它 Scale 子项默认关闭
 
 错误响应是 JSON：`{"code":"...","message":"..."}`。
@@ -583,7 +575,7 @@ curl -s -X POST http://127.0.0.1:8891/v1/register \
   -d '{"email":"publisher@example.com","password":"password123"}'
 ```
 
-In another shell, exercise all three kinds against the listening server (exclusive, competitive `winner_take_all`, collaborative `on_dropout=replace`):
+In another shell, run the general task flow against the listening server:
 
 ```bash
 bash scripts/smoke.sh
@@ -597,19 +589,17 @@ make smoke
 | --- | --- | --- |
 | `BASE` | `http://127.0.0.1:8891` | Server URL |
 | `PUB_KEY` | `dev-publisher-key` | Publisher `X-Api-Key` |
-| `EXE_KEY` | `dev-executor-key` | Executor `X-Api-Key` for the exclusive path |
+| `EXE_KEY` | `dev-executor-key` | Executor `X-Api-Key` |
 | `CONFIG` | `etc/taskgame.yaml` | Signs JWTs; must share `Auth.JwtSecret` with the server |
 
-The three paths:
+The flow:
 
-1. **exclusive**: create → fund → accept → submit → confirm → `settled`, plus the idempotency replay, scores, webhook, and chat calls.
-2. **competitive** (`settlement_rule=winner_take_all`): two executors accept and submit. Confirm without `submission_id` returns 400 and leaves the task `in_review` with the escrow untouched. `submissions[]` on the task lists each delivery (`current` or `superseded`) in `created_at` order. Smoke reads the winner's id from that list. Confirm with that `submission_id` pays the whole escrow to the winner and leaves the loser at ability 0. More than one current submission is not auto-picked at `review_deadline`; `WinnerSelectHours` later (default 72) refunds the pool (`winner_select_timeout`).
-3. **collaborative** (`on_dropout=replace`, default `settlement_mode=unified`): two seats use the share the API already requires (`share_bps` sums to 10000; this run uses 6000 and 4000 and omits `quantity`). After both seats are filled the task stays `open` and submit is rejected until the publisher calls `start`. After start, one participant drops out: 0 commission, 0 ability, that seat returns to `open`, the other seat stays `filled`, and the task stays `active`. The replacement takes the seat. Confirm fails until both current seats have submitted, then settlement follows those basis points (500 credits split 300 / 200; the exitee gets no release). A second create sends one role with `quantity=4` and `share_bps=10000` (the template total, not per seat). The server stores `writer_1`…`writer_4` at 2500 each. After all four seats are filled, `start`, and all four submit, 500 credits settle as 125 each. A third create uses `per_seat`: confirming one submitted `role_id` releases only that share and leaves the other share held; the task settles after the second seat submits and is confirmed.
+create → fund → accept → submit → confirm → `settled`, plus the idempotency replay, scores, webhook, and chat calls.
 
-The 72h auto-settle path does not pick a winner for a competitive task that has more than one submission. The smoke script does not sleep 72h. Cancel, revise, mutual resolve, arbitrate, chat history, `assignable=me`, and specific-policy accept are in the same smoke run. Open, start, seat, and winner-select timeouts are covered by moving the clock (`TestTimeouts`). The single-submission and exclusive auto-settle rules:
+Auto-settlement runs after `review_deadline` passes. The smoke script does not sleep 72h. Cancel, revise, mutual resolve, arbitrate, chat history, `assignable=me`, and specific-policy accept are in the same smoke run. Open and start timeouts are covered by moving the clock (`TestTimeouts`). The auto-settle rule:
 
 ```bash
-CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettleCompetitiveDoesNotPickWinner|TestAutoSettleExclusive'
+CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettle'
 ```
 
 `etc/taskgame.yaml` holds:
@@ -623,7 +613,7 @@ CGO_ENABLED=0 go test ./internal/engine -run 'TestAutoSettleCompetitiveDoesNotPi
 - `Store.Shards`: legacy message-level prototype; `> 1` enables it. See "Message sharding (legacy)" for `Store.ShardDriver`, `Store.ShardDSNs` and `Store.ShardDSN`
 - `Escrow.InitialBalance`: simulated credits granted the first time a user is seen (1000000 in the dev file)
 - `Webhook.Mode`: `log` records the signature and does not POST; `post` delivers HTTP
-- `AutoSettle`: settles when `review_deadline` passes. A competitive task with more than one submission stays `in_review` until `winner_select_deadline`, then refunds. `OpenTimeout`, `StartTimeout`, and `SeatTimeout` default to 72h
+- `AutoSettle`: settles when `review_deadline` passes. `OpenTimeout` defaults to 72h
 - `Scale.PubSub`: **`redis` by default**, the cross-process SSE signal bus. Leave `Scale.InstanceID` empty to auto-generate a unique id per process; if set explicitly it must be unique per API process. `Scale.Redis.Addr` / `Channel` must be identical across the deployment. Redis is started by compose and is required at startup; other Scale sub-systems stay off
 - `Escrow.ArbiterUserIds`: users who may `POST /v1/tasks/{taskId}/arbitrate`. Dev config lists `usr_arbiter` (`make token USER_ID=usr_arbiter` or `X-Api-Key: dev-arbiter-key`)
 
@@ -675,7 +665,7 @@ Do not overwrite these after a regen:
 
 ## TypeScript 客户端
 
-协议客户端在 [`sdk/ts`](sdk/ts)，npm 包名 `taskgame-client`（还没发布到 registry）。路径和类型以 [`api/openapi.yaml`](api/openapi.yaml) 为准，另外调用进程探活 `GET /health`。中英接入说明（基址、`X-Api-Key` / Bearer、独占 happy path、竞争确认要 `submission_id`、协作 `on_dropout=replace`、webhook 原始 body 的 HMAC-SHA256 十六进制）在 [`docs/client-ts.md`](docs/client-ts.md)。可运行示例 [`sdk/ts/examples/exclusive.mjs`](sdk/ts/examples/exclusive.mjs) 与 `scripts/smoke.sh` 的独占路径一致。
+协议客户端在 [`sdk/ts`](sdk/ts)，npm 包名 `taskgame-client`（还没发布到 registry）。路径和类型以 [`api/openapi.yaml`](api/openapi.yaml) 为准，另外调用进程探活 `GET /health`。中英接入说明（基址、`X-Api-Key` / Bearer、通用 happy path、webhook 原始 body 的 HMAC-SHA256 十六进制）在 [`docs/client-ts.md`](docs/client-ts.md)。可运行示例 [`sdk/ts/examples/exclusive.mjs`](sdk/ts/examples/exclusive.mjs) 与 `scripts/smoke.sh` 的流程一致。
 
 ```bash
 cd sdk/ts
@@ -696,11 +686,11 @@ npm run example:exclusive
 cd web && npm install && npm run dev
 ```
 
-打开 `http://localhost:5137` 即可看到公开首页（未登录也能按独占、竞争、协作浏览任务，并可点关键字分类筛选）；注册/登录后可进入完整界面。创建任务时可设置 `keywords` 数组，用于首页按关键字分类；还可设置 `attributes`（位置、坐标 latitude/longitude、时限紧急度、重复周期、完成者条件标签），首页据此展示与筛选。`GET /v1/tasks` 支持服务端筛选：`q`（标题/描述/关键字全文检索）、`keyword`、`urgency`、`recurrence`、`executor_requirement`、`min_amount`/`max_amount`、`latitude`/`longitude`+`radius_km`（Haversine 距离，作用于全部任务）以及 `sort`（recent/amount_asc/amount_desc/deadline_asc/distance_asc），并返回 `total` 命中数——筛选在 SQL 里完成，不受 100 条分页上限影响。首页顶部有全文搜索框，所有筛选条件写入 URL（`#/home?q=...&keyword=...`），刷新和分享链接都能还原。报酬额始终取 `payment.amount`。用法、localStorage 键和三种任务的点法见 [`web/README.md`](web/README.md)。进程为本地 Vite 源（`localhost` / `127.0.0.1` / `[::1]` 的 5137、4173 与 5173–5185）加了 CORS 预检，业务路由不变。
+打开 `http://localhost:5137` 即可看到公开首页（未登录也能浏览任务，并可点关键字分类筛选）；注册/登录后可进入完整界面。创建任务时可设置 `keywords` 数组，用于首页按关键字分类；还可设置 `attributes`（位置、坐标 latitude/longitude、时限紧急度、重复周期、完成者条件标签），首页据此展示与筛选。`GET /v1/tasks` 支持服务端筛选：`q`（标题/描述/关键字全文检索）、`keyword`、`urgency`、`recurrence`、`executor_requirement`、`min_amount`/`max_amount`、`latitude`/`longitude`+`radius_km`（Haversine 距离，作用于全部任务）以及 `sort`（recent/amount_asc/amount_desc/deadline_asc/distance_asc），并返回 `total` 命中数——筛选在 SQL 里完成，不受 100 条分页上限影响。首页顶部有全文搜索框，所有筛选条件写入 URL（`#/home?q=...&keyword=...`），刷新和分享链接都能还原。报酬额始终取 `payment.amount`。用法、localStorage 键和任务流程的点法见 [`web/README.md`](web/README.md)。进程为本地 Vite 源（`localhost` / `127.0.0.1` / `[::1]` 的 5137、4173 与 5173–5185）加了 CORS 预检，业务路由不变。
 
 ## TypeScript client
 
-The protocol client is [`sdk/ts`](sdk/ts), npm package `taskgame-client` (not published to the registry yet). Paths and types follow [`api/openapi.yaml`](api/openapi.yaml), plus process liveness `GET /health`. The Chinese and English guide (base URL, `X-Api-Key` / bearer, the exclusive happy path, competitive `submission_id`, collaborative `on_dropout=replace`, hex HMAC-SHA256 of the raw webhook body) is [`docs/client-ts.md`](docs/client-ts.md). The runnable sample [`sdk/ts/examples/exclusive.mjs`](sdk/ts/examples/exclusive.mjs) follows the exclusive path in `scripts/smoke.sh`.
+The protocol client is [`sdk/ts`](sdk/ts), npm package `taskgame-client` (not published to the registry yet). Paths and types follow [`api/openapi.yaml`](api/openapi.yaml), plus process liveness `GET /health`. The Chinese and English guide (base URL, `X-Api-Key` / bearer, the general happy path, hex HMAC-SHA256 of the raw webhook body) is [`docs/client-ts.md`](docs/client-ts.md). The runnable sample [`sdk/ts/examples/exclusive.mjs`](sdk/ts/examples/exclusive.mjs) follows the flow in `scripts/smoke.sh`.
 
 ```bash
 cd sdk/ts
@@ -721,7 +711,7 @@ The publisher / executor demo is [`web`](web) (Vite + React, Chinese UI, local `
 cd web && npm install && npm run dev
 ```
 
-Open `http://localhost:5137` for the public homepage: visitors can browse exclusive, competitive, and collaborative tasks before signing in. Keys, localStorage, and the three task flows are in [`web/README.md`](web/README.md). The process adds a CORS preflight for local Vite origins (`localhost`, `127.0.0.1`, `[::1]` on 5137, 4173 and 5173–5185). Handlers stay the same.
+Open `http://localhost:5137` for the public homepage: visitors can browse tasks before signing in. Keys, localStorage, and the task flow are in [`web/README.md`](web/README.md). The process adds a CORS preflight for local Vite origins (`localhost`, `127.0.0.1`, `[::1]` on 5137, 4173 and 5173–5185). Handlers stay the same.
 
 ## 布局 / Layout
 
@@ -766,7 +756,6 @@ The OpenAPI server URL is `https://api.example.com/v1`, so the paths below inclu
 | POST | `/v1/tasks/:taskId/submit` | `submitTask` | `handler/task.SubmitTaskHandler` | `logic/task.SubmitTask` |
 | POST | `/v1/tasks/:taskId/confirm` | `confirmTask` | `handler/task.ConfirmTaskHandler` | `logic/task.ConfirmTask` |
 | POST | `/v1/tasks/:taskId/dispute` | `disputeTask` | `handler/task.DisputeTaskHandler` | `logic/task.DisputeTask` |
-| POST | `/v1/tasks/:taskId/dropout` | `dropoutTask` | `handler/task.DropoutTaskHandler` | `logic/task.DropoutTask` |
 | POST | `/v1/webhooks` | `createWebhook` | `handler/webhook.CreateWebhookHandler` | `logic/webhook.CreateWebhook` |
 | POST | `/v1/chats` | `createChat` | `handler/chat.CreateChatHandler` | `logic/chat.CreateChat` |
 | POST | `/v1/chats/:chatId/messages` | `postMessage` | `handler/chat.PostMessageHandler` | `logic/chat.PostMessage` |
