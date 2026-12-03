@@ -1,4 +1,4 @@
-import { isTaskGameError, type TaskStatus } from "taskgame-client";
+import { isTaskGameError, type TaskEmployment, type TaskStatus } from "taskgame-client";
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   open: "待接单",
@@ -28,6 +28,25 @@ export const EMPLOYMENT_LABEL: Record<string, string> = {
   piece_rate: "按件计费",
   other: "其它",
 };
+
+// Publishing keywords map to a sensible default employment type. The form
+// still lets the publisher override it; only the initial/default value follows
+// these rules. First matching group wins when a keyword contains several.
+const EMPLOYMENT_KEYWORD_GROUPS: Array<{ keywords: string[]; employment: TaskEmployment }> = [
+  { keywords: ["家政", "保洁", "做饭"], employment: "hourly" },
+  { keywords: ["维修", "陪诊", "法律服务", "法律顾问"], employment: "piece_rate" },
+  { keywords: ["白班", "育儿嫂", "住家"], employment: "full_time" },
+  { keywords: ["管家"], employment: "part_time" },
+];
+
+/** Infer the default employment type from a publish keyword string. */
+export function employmentFromKeyword(keyword: string | null | undefined): TaskEmployment | "" {
+  const text = keyword ?? "";
+  for (const group of EMPLOYMENT_KEYWORD_GROUPS) {
+    if (group.keywords.some((word) => text.includes(word))) return group.employment;
+  }
+  return "";
+}
 
 // Common presets for executor requirements; the field itself is free-form.
 export const EXECUTOR_REQUIREMENT_PRESETS: Array<{ value: string; label: string }> = [

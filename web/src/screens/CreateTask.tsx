@@ -12,6 +12,7 @@ import {
   EMPLOYMENT_LABEL,
   EXECUTOR_REQUIREMENT_PRESETS,
   RECURRENCE_LABEL,
+  employmentFromKeyword,
   URGENCY_LABEL,
   formatError,
 } from "../format";
@@ -46,7 +47,7 @@ export function CreateTask() {
     longitude: "",
     urgency: "other",
     recurrence: "one_time",
-    employment: routeEmployment,
+    employment: routeEmployment || employmentFromKeyword(routeKeyword),
     executorRequirements: "",
   }));
   const [error, setError] = useState<string | null>(null);
@@ -57,8 +58,12 @@ export function CreateTask() {
   // category to another, so the initial state alone cannot follow the URL.
   useEffect(() => {
     if (route.name !== "new") return;
-    setForm((prev) => (prev.keywords === routeKeyword ? prev : { ...prev, keywords: routeKeyword }));
-  }, [route.name, routeKeyword]);
+    setForm((prev) => {
+      const employment = routeEmployment || employmentFromKeyword(routeKeyword);
+      if (prev.keywords === routeKeyword && prev.employment === employment) return prev;
+      return { ...prev, keywords: routeKeyword, employment };
+    });
+  }, [route.name, routeKeyword, routeEmployment]);
 
   function patch(partial: Partial<FormState>) {
     setCreated(null);
@@ -141,7 +146,10 @@ export function CreateTask() {
           <input
             value={form.keywords}
             placeholder="设计, 文案, 前端"
-            onChange={(event) => patch({ keywords: event.target.value })}
+            onChange={(event) => {
+              const keywords = event.target.value;
+              patch({ keywords, employment: employmentFromKeyword(keywords) || form.employment });
+            }}
           />
         </Field>
 
