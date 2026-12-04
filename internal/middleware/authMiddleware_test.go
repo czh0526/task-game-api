@@ -71,7 +71,7 @@ func TestTaskDetailStillValidatesSuppliedCredentials(t *testing.T) {
 
 func TestNestedTaskRoutesStillRequireAuth(t *testing.T) {
 	m := NewAuthMiddleware(config.AuthConf{})
-	for _, path := range []string{"/v1/tasks/tsk_1/invites", "/v1/tasks/tsk_1/accept"} {
+	for _, path := range []string{"/v1/tasks/tsk_1/complete", "/v1/tasks/tsk_1/accept"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
 		called := false

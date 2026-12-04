@@ -15,8 +15,8 @@ func (dialect) Name() string { return "sqlite" }
 
 func (dialect) UserInsertIgnore() string {
 	return `
-		INSERT INTO users (id, balance, integrity, ability, created_at)
-		VALUES (?, ?, 0, 0, ?)
+		INSERT INTO users (id, integrity, ability, created_at)
+		VALUES (?, 0, 0, ?)
 		ON CONFLICT(id) DO NOTHING`
 }
 
@@ -32,13 +32,8 @@ func (dialect) ChatReadUpsert() string {
 			END`
 }
 
-func (dialect) InviteUpsert() string {
-	return `
-		INSERT INTO invites (id, task_id, user_id, role_id, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(task_id, user_id) DO UPDATE SET
-			role_id = excluded.role_id, status = excluded.status, updated_at = excluded.updated_at`
-}
+// InviteUpsert is retained only to satisfy sqlstore.Dialect; invites are gone.
+func (dialect) InviteUpsert() string { return "" }
 
 func (dialect) MembershipUpsert() string {
 	return `
@@ -75,7 +70,7 @@ func (dialect) KeywordSearchSQL() string {
 
 func (dialect) AttrExpr(path string) string {
 	switch path {
-	case "$.urgency", "$.recurrence", "$.latitude", "$.longitude":
+	case "$.urgency", "$.recurrence", "$.employment", "$.latitude", "$.longitude":
 	default:
 		panic("sqlite attr path " + path)
 	}
@@ -84,6 +79,13 @@ func (dialect) AttrExpr(path string) string {
 
 func (dialect) ExecutorReqSQL() string {
 	return ` AND EXISTS (SELECT 1 FROM json_each(tasks.attributes, '$.executor_requirements') WHERE value = ?)`
+}
+
+func (dialect) ExecutorIDsContainsSQL(negate bool) string {
+	if negate {
+		return ` AND NOT EXISTS (SELECT 1 FROM json_each(tasks.executor_ids) WHERE value = ?)`
+	}
+	return ` AND EXISTS (SELECT 1 FROM json_each(tasks.executor_ids) WHERE value = ?)`
 }
 
 func (dialect) HaversineSQL() string {

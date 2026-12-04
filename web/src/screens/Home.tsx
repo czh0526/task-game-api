@@ -1,59 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ListTasksQuery, Task, TaskKind } from "taskgame-client";
+import type { ListTasksQuery, Task } from "taskgame-client";
 import { isSignedIn } from "../client";
 import { useApp } from "../context";
 import {
   executorRequirementLabel,
-  formatCredits,
   formatError,
   isAbort,
   RECURRENCE_LABEL,
+  STATUS_LABEL,
   URGENCY_LABEL,
 } from "../format";
 import { href } from "../route";
 import { ErrorNote, Screen } from "../ui";
 
-const CATEGORIES: Array<{
-  kind: TaskKind;
-  short: string;
-  title: string;
-  en: string;
-  description: string;
-  hot: string[];
-}> = [
-  {
-    kind: "exclusive",
-    short: "专",
-    title: "专属上门",
-    en: "exclusive",
-    description: "一位服务者上门，做完由雇主确认，也可以按阶段交付。",
-    hot: ["保洁", "月嫂", "育儿", "做饭", "收纳", "陪护"],
-  },
-  {
-    kind: "competitive",
-    short: "选",
-    title: "多人应征",
-    en: "competitive",
-    description: "多位服务者同时应征，雇主选定一位，报酬结算给中选的人。",
-    hot: ["钟点工", "开荒", "收纳", "做饭", "陪护"],
-  },
-  {
-    kind: "collaborative",
-    short: "协",
-    title: "协作上门",
-    en: "collaborative",
-    description: "保洁、收纳、看护等席位一起做，可以分别结算，也可以到齐后统一结算。",
-    hot: ["保洁", "收纳", "看护", "做饭", "搬运"],
-  },
-];
-
-type Scope = "all" | "available";
-
 // Filters live in the URL hash after "#/home?" so a refresh or a shared link
 // restores the exact same search. parseRoute ignores the query for /home.
 type FilterParams = {
   q: string;
-  scope: Scope;
   keyword: string | null;
   urgency: string | null;
   recurrence: string | null;
@@ -61,10 +24,10 @@ type FilterParams = {
   lat: string;
   lng: string;
   radiusKm: string;
-  sort: "recent" | "amount_desc" | "deadline_asc" | "distance_asc";
+  sort: "recent" | "deadline_asc" | "distance_asc";
 };
 
-const SORTS = ["recent", "amount_desc", "deadline_asc", "distance_asc"] as const;
+const SORTS = ["recent", "deadline_asc", "distance_asc"] as const;
 
 // Distance options use a browser-geolocated center point. Empty = no filter.
 const DISTANCE_OPTIONS = [
@@ -83,7 +46,6 @@ function readFilters(): FilterParams {
   const sort = params.get("sort");
   return {
     q: params.get("q") ?? "",
-    scope: params.get("scope") === "available" ? "available" : "all",
     keyword: params.get("keyword"),
     urgency: params.get("urgency"),
     recurrence: params.get("recurrence"),
@@ -98,7 +60,6 @@ function readFilters(): FilterParams {
 function writeFilters(f: FilterParams): void {
   const params = new URLSearchParams();
   if (f.q.trim()) params.set("q", f.q.trim());
-  if (f.scope === "available") params.set("scope", "available");
   if (f.keyword) params.set("keyword", f.keyword);
   if (f.urgency) params.set("urgency", f.urgency);
   if (f.recurrence) params.set("recurrence", f.recurrence);
@@ -118,7 +79,6 @@ export function Home() {
   const [initial] = useState(readFilters);
   const [searchText, setSearchText] = useState(initial.q);
   const [searchDraft, setSearchDraft] = useState(initial.q);
-  const scope = initial.scope;
   const sort = initial.sort;
   const [items, setItems] = useState<Task[]>([]);
   const [facetItems, setFacetItems] = useState<Task[]>([]);
@@ -140,7 +100,6 @@ export function Home() {
   const query = useMemo<ListTasksQuery>(() => {
     const q: ListTasksQuery = { limit: 100, sort };
     if (searchText.trim()) q.q = searchText.trim();
-    if (scope === "available") q.assignable = "me";
     if (activeKeyword) q.keyword = activeKeyword;
     if (activeUrgency) q.urgency = activeUrgency as ListTasksQuery["urgency"];
     if (activeRecurrence) q.recurrence = activeRecurrence as ListTasksQuery["recurrence"];
@@ -155,13 +114,12 @@ export function Home() {
       if (sort === "recent") q.sort = "distance_asc";
     }
     return q;
-  }, [searchText, scope, activeKeyword, activeUrgency, activeRecurrence, activeRequirement, lat, lng, radiusKm, sort]);
+  }, [searchText, activeKeyword, activeUrgency, activeRecurrence, activeRequirement, lat, lng, radiusKm, sort]);
 
   // Persist the active filters to the URL so refresh/back and shared links work.
   useEffect(() => {
     writeFilters({
       q: searchText,
-      scope,
       keyword: activeKeyword,
       urgency: activeUrgency,
       recurrence: activeRecurrence,
@@ -171,7 +129,7 @@ export function Home() {
       radiusKm,
       sort,
     });
-  }, [searchText, scope, activeKeyword, activeUrgency, activeRecurrence, activeRequirement, lat, lng, radiusKm, sort]);
+  }, [searchText, activeKeyword, activeUrgency, activeRecurrence, activeRequirement, lat, lng, radiusKm, sort]);
 
   // Unfiltered baseline used only to build the filter option lists, so options
   // don't disappear while a filter is active.
@@ -244,11 +202,15 @@ export function Home() {
       return ra - rb || b.created_at.localeCompare(a.created_at);
     });
     const byNewest = [...facetItems].sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const byPay = [...facetItems].sort((a, b) => b.payment.amount - a.payment.amount);
+    const byOpen = [...facetItems].sort((a, b) => {
+      const oa = a.status === "open" ? 0 : 1;
+      const ob = b.status === "open" ? 0 : 1;
+      return oa - ob || b.created_at.localeCompare(a.created_at);
+    });
     return [
       { name: "紧急需求", tasks: byUrgency.slice(0, 5) },
       { name: "最新需求", tasks: byNewest.slice(0, 5) },
-      { name: "丰厚回报", tasks: byPay.slice(0, 5) },
+      { name: "待接单", tasks: byOpen.slice(0, 5) },
     ];
   }, [facetItems]);
 
@@ -341,7 +303,7 @@ export function Home() {
   };
 
   return (
-    <Screen title="家政需求" lede="不用登录也能看附近和最新的家政需求。按上门方式、关键字和服务要求找到合适的单。">
+    <Screen title="家政需求" lede="不用登录也能看附近和最新的家政需求。按关键字和服务要求找到合适的单。">
       <ErrorNote message={client ? error : clientError} />
 
       <div className="portal">
@@ -363,13 +325,9 @@ export function Home() {
           <span className="portal-nav-count">共 {stats.total} 项需求</span>
         </header>
 
-        {/* 2. 频道导航带：玩法频道用 URL 切到任务列表，首页是当前频道 */}
+        {/* 2. 频道导航带：首页是当前频道 */}
         <nav className="portal-nav" aria-label="任务频道">
           <a className="on" href={href.home}>首页</a>
-          {(["exclusive", "collaborative", "competitive"] as TaskKind[]).map((kind) => {
-            const category = CATEGORIES.find((item) => item.kind === kind);
-            return category ? <a key={kind} href={href.tasksByKind(kind)}>{category.title}</a> : null;
-          })}
           <span className="portal-nav-spacer" />
           <span className="portal-nav-count">共 {stats.total} 项需求</span>
         </nav>
@@ -400,7 +358,7 @@ export function Home() {
             {recommendations.map((group, index) => (
               <div className={`portal-catalog-col portal-rec portal-rec-${index}`} key={group.name}>
                 <h3>
-                  <span className="portal-rec-mark" aria-hidden="true">{["急", "新", "奖"][index]}</span>
+                  <span className="portal-rec-mark" aria-hidden="true">{["急", "新", "招"][index]}</span>
                   {group.name}
                   <span className="portal-cat-count">{group.tasks.length}</span>
                 </h3>
@@ -409,7 +367,7 @@ export function Home() {
                     <li key={task.id}>
                       <a href={href.task(task.id)} title={task.title}>
                         <span className="portal-cat-task-title">{task.title}</span>
-                        <span className="portal-cat-task-pay">{formatCredits(task.payment.amount)}</span>
+                        <span className="portal-cat-task-meta">{STATUS_LABEL[task.status]}</span>
                       </a>
                     </li>
                   )) : (
@@ -520,7 +478,7 @@ export function Home() {
                             <li key={task.id}>
                               <a href={href.task(task.id)} title={task.title}>
                                 <span className="portal-cat-task-title">{task.title}</span>
-                                <span className="portal-cat-task-pay">{formatCredits(task.payment.amount)}</span>
+                                <span className="portal-cat-task-meta">{STATUS_LABEL[task.status]}</span>
                               </a>
                             </li>
                           ))}
@@ -548,16 +506,16 @@ export function Home() {
             <section className="portal-side-card">
               <h3>玩法说明</h3>
               <ul className="portal-guide">
-                {CATEGORIES.map((category) => (
-                  <li key={category.kind}><strong>{category.short} {category.title}</strong><br />{category.description}</li>
-                ))}
+                <li><strong>发布需求</strong><br />雇主填写任务说明与服务要求，发布后等待服务者主动接单。</li>
+                <li><strong>接单与完成</strong><br />服务者主动接单，完成后点「我已完成」，雇主确认后任务完成。</li>
+                <li><strong>取消任务</strong><br />雇主可在待接单、进行中或待确认阶段取消任务。</li>
               </ul>
-              <p className="portal-side-hint">托管与结算均为模拟积分，不涉及真实资金。</p>
+              <p className="portal-side-hint">任务不涉及资金流转。</p>
             </section>
 
             <section className="portal-side-card portal-publish">
               <h3>想找家政服务？</h3>
-              <p className="portal-side-hint">登录后可以发布专属上门、多人应征或协作上门的需求，并写上地点、时限和服务要求。</p>
+              <p className="portal-side-hint">登录后可以发布家政需求，并写上地点、时限和服务要求。</p>
               <a className="portal-publish-btn" href={signedIn ? href.newTask : href.login}>{signedIn ? "立即发布" : "登录后发布"}</a>
             </section>
           </aside>
@@ -569,7 +527,6 @@ export function Home() {
 
 function isMine(task: Task, userId: string): boolean {
   if (task.publisher_id === userId) return true;
-  if ((task.executor_ids ?? []).includes(userId)) return true;
-  return (task.collaborative?.roles ?? []).some((role) => role.assignee_user_id === userId);
+  return (task.executor_ids ?? []).includes(userId);
 }
 

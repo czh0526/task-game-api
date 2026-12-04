@@ -2,7 +2,7 @@
 
 The HTTP contract is [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.1, `info.version` 0.1.0). The client in [`sdk/ts`](../sdk/ts) (`taskgame-client`) calls the operations in that file. `GET /health` is process liveness from the go-zero server and is not an OpenAPI path.
 
-Package layout, `npm test`, and a short snippet are in [`sdk/ts/README.md`](../sdk/ts/README.md). The runnable exclusive script is [`sdk/ts/examples/exclusive.mjs`](../sdk/ts/examples/exclusive.mjs). The competitive and collaborative samples below are typechecked in [`sdk/ts/examples/snippets.ts`](../sdk/ts/examples/snippets.ts).
+Package layout, `npm test`, and a short snippet are in [`sdk/ts/README.md`](../sdk/ts/README.md). The runnable sample script is [`sdk/ts/examples/exclusive.mjs`](../sdk/ts/examples/exclusive.mjs).
 
 Start the API from the repository root before calling it:
 
@@ -17,7 +17,6 @@ Development keys (`etc/taskgame.yaml`):
 | --- | --- |
 | `X-Api-Key: dev-publisher-key` | `usr_publisher` |
 | `X-Api-Key: dev-executor-key` | `usr_executor` |
-| `X-Api-Key: dev-arbiter-key` | `usr_arbiter` |
 
 `make token` (or `make token USER_ID=usr_executor`) prints an HS256 JWT. `sub` is the user id.
 
@@ -34,9 +33,9 @@ Development keys (`etc/taskgame.yaml`):
 - `http://127.0.0.1:8891` — 进程 origin
 - `http://127.0.0.1:8891/v1` — OpenAPI server URL
 
-客户端会把末尾的 `/v1` 当成协议前缀。`health()` 请求 `{origin}/health`。其余方法请求 `{origin}/v1/...`。注册、创建任务、webhook、会话、消息成功时是 **201**，其他成功是 **200**。除 `/health`、`GET /v1/tasks`、`POST /v1/register`、`POST /v1/login` 外都要鉴权；`GET /v1/tasks?assignable=me` 仍需鉴权。
+客户端会把末尾的 `/v1` 当成协议前缀。`health()` 请求 `{origin}/health`。其余方法请求 `{origin}/v1/...`。注册、创建任务、webhook、会话、消息成功时是 **201**，其他成功是 **200**。除 `/health`、`GET /v1/tasks`、`POST /v1/register`、`POST /v1/login` 外都要鉴权。
 
-`GET /v1/tasks` 支持 `q`（对标题、描述、关键字做不区分大小写的全文检索），并可组合 `keyword`、`urgency`、`recurrence`、`executor_requirement`、`min_amount`/`max_amount`、`latitude`/`longitude`/`radius_km`、`sort`。所有筛选都在服务端分页前完成，返回的 `total` 是过滤后的命中总数（忽略分页），因此上万条任务也不会被单页截断。
+`GET /v1/tasks` 支持 `q`（对标题、描述、关键字做不区分大小写的全文检索），并可组合 `keyword`、`urgency`、`recurrence`、`employment`、`executor_requirement`、`latitude`/`longitude`/`radius_km`、`sort`。所有筛选都在服务端分页前完成，返回的 `total` 是过滤后的命中总数（忽略分页），因此上万条任务也不会被单页截断。
 
 ### 鉴权
 
@@ -87,7 +86,7 @@ const named = await publisher.updateMe({ nickname: "阿宁" });
 
 ### 幂等
 
-OpenAPI 在写操作上声明了请求头 `Idempotency-Key`，`GET /v1/tasks` 的参数表里也有这个头。传入 `idempotencyKey` 就会带上。创建、注资、接受、提交、确认、争议、退出、webhook、会话和消息会保存这把 key：同一用户、同一把 key、同一请求会重放已保存的响应；同一把 key 配了不同的请求则返回 **409** `idempotency_conflict`，客户端抛出 `IdempotencyConflictError`。`GET /v1/tasks` 会收下这个头，当前服务不用它做重放。
+OpenAPI 在写操作上声明了请求头 `Idempotency-Key`，`GET /v1/tasks` 的参数表里也有这个头。传入 `idempotencyKey` 就会带上。创建、接受、选定、完成、确认、取消、webhook、会话和消息会保存这把 key：同一用户、同一把 key、同一请求会重放已保存的响应；同一把 key 配了不同的请求则返回 **409** `idempotency_conflict`，客户端抛出 `IdempotencyConflictError`。`GET /v1/tasks` 会收下这个头，当前服务不用它做重放。
 
 `getTask`、`getUserScores`、`me`、`updateMe`、`register`、`login`、`health` 的 OpenAPI（或探活）没有这个头。对它们传入 `idempotencyKey` 会抛出 `TypeError`。
 
@@ -101,13 +100,12 @@ OpenAPI 在写操作上声明了请求头 `Idempotency-Key`，`GET /v1/tasks` �
 | 404 | `not_found` | `NotFoundError` |
 | 409 | `conflict` | `ConflictError` |
 | 409 | `failed_precondition` | `FailedPreconditionError` |
-| 409 | `insufficient_credits` | `InsufficientCreditsError` |
 | 409 | `idempotency_conflict` | `IdempotencyConflictError` |
 | 503 | `unavailable` | `UnavailableError` |
 
-### 独占 happy path
+### 通用 happy path
 
-与 `scripts/smoke.sh` 的独占路径相同：创建 → 同一把幂等 key 重放 → 注资 → 接受 → 提交 → 确认 → `settled`，然后读积分、登记 webhook、建会话。金额是模拟积分。`review_hours` 用协议默认的 72。可运行脚本 `sdk/ts/examples/exclusive.mjs`（`npm run example:exclusive`）停在建会话，与冒烟一致。下面多了一次 `postMessage`，用来演示发消息。
+与 `scripts/smoke.sh` 的流程相同：创建 → 同一把幂等 key 重放 → 两名不同用户接单（任务仍是 `open`）→ 发布者 `awardTask` 选定（转 `active`）→ 中选者完成（转 `in_review`）→ 发布者确认 → `settled`，然后读积分、登记 webhook、建任务会话。可运行脚本 `sdk/ts/examples/exclusive.mjs`（`npm run example:exclusive`）停在建会话，与冒烟一致。下面多了一次 `postMessage`，用来演示发消息。
 
 ```ts
 import { TaskGameClient, apiKey } from "taskgame-client";
@@ -118,29 +116,21 @@ const publisher = new TaskGameClient({
 });
 const executor = publisher.withAuth(apiKey("dev-executor-key"));
 
-const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 const body = {
-  kind: "exclusive" as const,
   title: "Translate release notes",
   description: "Translate the v0.1 notes from Chinese to English.",
-  payment: { mode: "one_shot" as const, amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" as const },
+  keywords: ["translation", "release"],
 };
 
 const idem = `example-excl-${Date.now()}`;
 const created = await publisher.createTask(body, { idempotencyKey: idem });
 const replay = await publisher.createTask(body, { idempotencyKey: idem });
-// replay.id === created.id，状态仍是 draft
+// replay.id === created.id，状态仍是 open
 
-await publisher.fundTask(created.id, { idempotencyKey: `fund-${idem}` }); // open
-await executor.acceptTask(created.id, {}); // active
-await executor.submitTask(created.id, { payload: { body: "translated" }, note: "done" }); // in_review
-await publisher.confirmTask(created.id, {}); // settled
+await executor.acceptTask(created.id); // open：仍是候选人，其他人也可接单
+await publisher.awardTask(created.id, "usr_executor"); // active：executor_ids 收敛为中选者
+await executor.completeTask(created.id); // in_review
+await publisher.confirmTask(created.id); // settled
 
 const task = await publisher.getTask(created.id);
 const scores = await publisher.getUserScores("usr_executor");
@@ -149,144 +139,13 @@ const hook = await publisher.createWebhook({
   secret: "webhook-secret-16",
   events: ["task.settled"],
 });
-const chat = await publisher.createChat({ member_ids: ["usr_executor"] });
+const chat = await publisher.createChat({
+  member_ids: ["usr_executor"], task_id: created.id,
+});
 await publisher.postMessage(chat.id, { type: "text", text: "shipped" });
 ```
 
-独占确认不需要 `submission_id`（冒烟脚本发送 `{}`）。`task.status` 在确认后是 `settled`。创建会话时服务会把调用者并进 `member_ids`，所以发布者可以接着发消息。
-
-### 竞争：确认必须带 submission_id
-
-`competitive.settlement_rule` 固定为 `winner_take_all`。两个执行者都接受并提交之后，任务在 `in_review`。v0.1 的任务体不列出提交。
-
-不带 `submission_id` 的确认返回 **400** `invalid_argument`。`message` 以 `submission_id is required when multiple submissions exist: ` 开头，后面是按 `created_at` 排列的 submission id（逗号分隔）。任务保持 `in_review`，托管不动。`task.submitted` 事件里也有 `submission_id` 和 `executor_id`（`Webhook.Mode=post` 时才会真正 POST）。
-
-选定一份提交再确认：全部托管给该赢家，任务 `settled`，输家能力分为 0。`submissionIdsFromConfirmError` 只解析上面那句 400，其他错误返回 `undefined`。
-
-```ts
-import { submissionIdsFromConfirmError } from "taskgame-client";
-
-let ids: string[] | undefined;
-try {
-  await publisher.confirmTask(taskId, {});
-} catch (error) {
-  ids = submissionIdsFromConfirmError(error);
-  if (!ids) throw error;
-}
-// ids 的顺序就是 created_at。调用方自己选赢家，冒烟脚本选后提交的那一份。
-const settled = await publisher.confirmTask(taskId, { submission_id: ids[1] });
-```
-
-多份提交时，72 小时自动结算不会猜赢家，任务留在 `in_review`。
-
-### 协作：结算方式与退出
-
-`collaborative.on_dropout` 固定为 `replace`。各席位 `share_bps` 合计必须是 10000。冒烟用 6000 与 4000：500 积分结算为 300 与 200。v0.1 的协作任务使用 `payment.mode = one_shot`。
-
-`settlement_mode` 在创建时选定，省略则为 `unified`（含这个字段出现之前已经存下的任务）。
-
-**统一结算 `unified`（默认）。** 执行者在 `open` 时入席，任务仍是 `open`，此时不能提交。席位坐满后，发布者调用 `startTask`，状态变为 `active`。之后每一席都要提交。`confirmTask` 在还有空席、或有席位没提交时失败，错误会列出 `open:` 或 `missing:` 的席位 id。全部提交后一次确认，按各席 `share_bps` 分完整个托管。开始前退出，任务保持 `open`。开始后退出仍是 replace：该席回到 `open`，任务保持 `active`，确认继续被挡住，直到补位并且当前每一席都已提交。退出者佣金 0、能力分 0（原因 `collaborative_dropout`）。
-
-**分别结算 `per_seat`。** 任一席位入席后任务即可变为 `active`，该席可以单独提交。`confirmTask({ role_id })` 只拨付这一席占原始托管的份额，其余继续 `held`。空席不会被支付；对 `open` 席位调用确认会把该份额 `refund` 给发布者。每一席都是 `settled` 或 `refunded` 之后，任务才是 `settled`。多席同时等待确认时必须带 `role_id`。执行者的能力分和完整度在该席拨付时记入；发布者的完整度在任务最终 `settled` 时记一次。v0.1 不会在只提交了部分席位时自动结算；全部非终态席位都提交并且复核窗口结束，才会自动把这些席位一起拨付。分别结算不要调用 `startTask`。
-
-统一结算开始时会发 `task.started`。按席拨付沿用 `task.confirmed` 和 `escrow.release`。空席退回沿用 `escrow.refund`。
-
-**删除空席 `removeSeat(taskId, roleId)`。** 发布者在任务 `open` 或 `active` 时可以删除一个空席（`open` 或 `dropped`，无执行者）；已入席、已提交、争议或已结算的席位返回 409，最后一个席位不能删除（改用 `cancelTask`）。删除会把该席位托管的份额退回发布者，删除绑定在该席位上的邀请，并发出 `escrow.refund` 与 `task.seat_removed`。被删除的席位不再出现在任务响应的 `roles` 里，也不再占容量；但它的 `share_bps` 会作为墓碑保留在内部，以保证剩余席位的结算金额仍按原始 10000 基点正确计算。任务详情页在空席行提供「删除席位」按钮。
-
-```ts
-await publisher.createTask({
-  kind: "collaborative",
-  title: "Write the launch page",
-  description: "Design and copy seats. Dropout reopens the seat and pays nothing.",
-  payment: { mode: "one_shot", amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" },
-  collaborative: {
-    on_dropout: "replace",
-    settlement_mode: "unified",
-    roles: [
-      { id: "design", name: "Design", share_bps: 6000 },
-      { id: "copy", name: "Copy", share_bps: 4000 },
-    ],
-  },
-});
-
-await exitee.acceptTask(taskId, { role_id: "design" });
-await stayer.acceptTask(taskId, { role_id: "copy" });
-await publisher.startTask(taskId);
-const dropped = await exitee.dropoutTask(taskId);
-// dropped.status === "active"
-// design 席位 status === "open"，assignee 已清空
-await replacement.acceptTask(taskId, { role_id: "design" });
-await replacement.submitTask(taskId, { payload: { page: "design" } });
-await stayer.submitTask(taskId, { payload: { page: "copy" } });
-await publisher.confirmTask(taskId, {});
-```
-
-分别结算只确认已经提交的那一席：
-
-```ts
-await publisher.createTask({
-  kind: "collaborative",
-  title: "Write the launch page",
-  description: "Design can settle before copy is filled.",
-  payment: { mode: "one_shot", amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" },
-  collaborative: {
-    on_dropout: "replace",
-    settlement_mode: "per_seat",
-    roles: [
-      { id: "design", name: "Design", share_bps: 6000 },
-      { id: "copy", name: "Copy", share_bps: 4000 },
-    ],
-  },
-});
-await design.acceptTask(taskId, { role_id: "design" });
-await design.submitTask(taskId, { payload: { page: "design" } });
-const partial = await publisher.confirmTask(taskId, { role_id: "design" });
-// partial.status === "active"，托管仍持有文案席的份额
-// 空着的文案席：await publisher.confirmTask(taskId, { role_id: "copy" }) 退回该份额
-```
-
-### 角色人数 quantity
-
-创建时 `roles[]` 的每一项是角色模板。`quantity` 省略或为 1 时，和以前的扁平席位一样：`share_bps` 就是这一席，`id` 就是 `accept` 用的 `role_id`。各模板的 `share_bps` 相加必须是 10000。人数不乘进这个合计。
-
-`quantity` 大于 1 时，`share_bps` 仍是这一角色的合计。服务端拆成 `quantity` 个席位：每席先拿 `floor(share_bps / quantity)`，余数从最后几席起每人再加 1，使各席之和等于该角色的 `share_bps`。席位 id 是 `{id}_1` … `{id}_N`（从 1 起）。`accept` 和退出补位用席位 id。
-
-任务响应里的 `roles` 是席位。每席的 `share_bps` 是拆开之后的数字，`quantity` 不会出现。`template_id` 是创建时的模板 id。把响应里的席位原样再拿去创建也合法：每一席省略 `quantity`，`share_bps` 已经是席位份额，合计仍是 10000。
-
-协议仍是 0.1.0。旧的扁平 `roles[]` 不用改。
-
-```ts
-await publisher.createTask({
-  kind: "collaborative",
-  title: "Write the launch page",
-  description: "Four writer seats from one role template.",
-  payment: { mode: "one_shot", amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" },
-  collaborative: {
-    on_dropout: "replace",
-    roles: [{ id: "writer", name: "Writer", quantity: 4, share_bps: 10000 }],
-  },
-});
-// seats writer_1 … writer_4, each share_bps 2500, template_id "writer"
-await client.acceptTask(taskId, { role_id: "writer_1" });
-```
+选定（`awardTask`）要带 `userId` 请求体；接受、完成、确认和取消都不带请求体。多人接单期间任务保持 `open`，只有发布者选定后才转 `active`，且 `executor_ids` 收敛为唯一中选者；`task.status` 在确认后是 `settled`。发布者/中选者/落选者收到的 `task.applied` / `task.awarded` / `task.unselected` 只走浏览器 SSE，关页收不到。创建会话时带上 `task_id` 即绑定任务，服务会把调用者并进 `member_ids`，所以发布者可以接着发消息。
 
 ### 好友
 
@@ -366,7 +225,7 @@ The dev process origin is `http://127.0.0.1:8891`. Protocol routes live under `/
 - `http://127.0.0.1:8891` — process origin
 - `http://127.0.0.1:8891/v1` — OpenAPI server URL
 
-A trailing `/v1` is the protocol prefix. `health()` calls `{origin}/health`. Every other method calls `{origin}/v1/...`. Register, task, webhook, chat, and message creates return **201**. Other successes return **200**. Every route except `/health`, `GET /v1/tasks`, `POST /v1/register`, and `POST /v1/login` requires auth; `GET /v1/tasks?assignable=me` still requires auth.
+A trailing `/v1` is the protocol prefix. `health()` calls `{origin}/health`. Every other method calls `{origin}/v1/...`. Register, task, webhook, chat, and message creates return **201**. Other successes return **200**. Every route except `/health`, `GET /v1/tasks`, `POST /v1/register`, and `POST /v1/login` requires auth.
 
 ### Auth
 
@@ -417,7 +276,7 @@ const named = await publisher.updateMe({ nickname: "阿宁" });
 
 ### Idempotency
 
-OpenAPI declares `Idempotency-Key` on the mutating operations, and the parameter list for `GET /v1/tasks` includes it too. Pass `idempotencyKey` and the client sets that header. Create, fund, accept, submit, confirm, dispute, dropout, webhook, chat, and message store the key: the same user, key, and request replays the stored response; the same key with a different request returns **409** `idempotency_conflict`, and the client throws `IdempotencyConflictError`. `GET /v1/tasks` accepts the header. The current server does not use it for replay.
+OpenAPI declares `Idempotency-Key` on the mutating operations, and the parameter list for `GET /v1/tasks` includes it too. Pass `idempotencyKey` and the client sets that header. Create, accept, complete, confirm, cancel, webhook, chat, and message store the key: the same user, key, and request replays the stored response; the same key with a different request returns **409** `idempotency_conflict`, and the client throws `IdempotencyConflictError`. `GET /v1/tasks` accepts the header. The current server does not use it for replay.
 
 `getTask`, `getUserScores`, `me`, `updateMe`, `register`, `login`, and `health` do not define the header. Passing `idempotencyKey` to them throws `TypeError`.
 
@@ -431,13 +290,12 @@ Error bodies are JSON: `{"code":"...","message":"..."}`. Common codes have class
 | 404 | `not_found` | `NotFoundError` |
 | 409 | `conflict` | `ConflictError` |
 | 409 | `failed_precondition` | `FailedPreconditionError` |
-| 409 | `insufficient_credits` | `InsufficientCreditsError` |
 | 409 | `idempotency_conflict` | `IdempotencyConflictError` |
 | 503 | `unavailable` | `UnavailableError` |
 
-### Exclusive happy path
+### General happy path
 
-Same steps as the exclusive section of `scripts/smoke.sh`: create → replay with the same idempotency key → fund → accept → submit → confirm → `settled`, then scores, webhook, and chat. Amounts are simulated credits. `review_hours` is the protocol default, 72. The runnable script `sdk/ts/examples/exclusive.mjs` (`npm run example:exclusive`) stops after creating the chat, matching smoke. The sample below adds one `postMessage` call so sending a message is visible.
+Same steps as `scripts/smoke.sh`: create → replay with the same idempotency key → two distinct users accept (still `open`) → publisher `awardTask` (active, single winner) → winner completes → publisher confirms → `settled`, then scores, webhook, and task chat. The runnable script `sdk/ts/examples/exclusive.mjs` (`npm run example:exclusive`) stops after creating the chat, matching smoke. The sample below adds one `postMessage` call so sending a message is visible.
 
 ```ts
 import { TaskGameClient, apiKey } from "taskgame-client";
@@ -448,29 +306,21 @@ const publisher = new TaskGameClient({
 });
 const executor = publisher.withAuth(apiKey("dev-executor-key"));
 
-const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 const body = {
-  kind: "exclusive" as const,
   title: "Translate release notes",
   description: "Translate the v0.1 notes from Chinese to English.",
-  payment: { mode: "one_shot" as const, amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" as const },
+  keywords: ["translation", "release"],
 };
 
 const idem = `example-excl-${Date.now()}`;
 const created = await publisher.createTask(body, { idempotencyKey: idem });
 const replay = await publisher.createTask(body, { idempotencyKey: idem });
-// replay.id === created.id, and the task is still draft
+// replay.id === created.id, and the task is still open
 
-await publisher.fundTask(created.id, { idempotencyKey: `fund-${idem}` }); // open
-await executor.acceptTask(created.id, {}); // active
-await executor.submitTask(created.id, { payload: { body: "translated" }, note: "done" }); // in_review
-await publisher.confirmTask(created.id, {}); // settled
+await executor.acceptTask(created.id); // open：仍是候选人，其他人也可接单
+await publisher.awardTask(created.id, "usr_executor"); // active：executor_ids 收敛为中选者
+await executor.completeTask(created.id); // in_review
+await publisher.confirmTask(created.id); // settled
 
 const task = await publisher.getTask(created.id);
 const scores = await publisher.getUserScores("usr_executor");
@@ -479,143 +329,13 @@ const hook = await publisher.createWebhook({
   secret: "webhook-secret-16",
   events: ["task.settled"],
 });
-const chat = await publisher.createChat({ member_ids: ["usr_executor"] });
+const chat = await publisher.createChat({
+  member_ids: ["usr_executor"], task_id: created.id,
+});
 await publisher.postMessage(chat.id, { type: "text", text: "shipped" });
 ```
 
-Exclusive confirm does not need `submission_id` (the smoke script sends `{}`). After confirm, `task.status` is `settled`. Creating a chat adds the caller to `member_ids`, so the publisher can post the message.
-
-### Competitive confirm needs submission_id
-
-`competitive.settlement_rule` is `winner_take_all`. After two executors accept and submit, the task is `in_review`. v0.1 task bodies do not list submissions.
-
-Confirm without `submission_id` returns **400** `invalid_argument`. `message` starts with `submission_id is required when multiple submissions exist: ` and then lists submission ids in `created_at` order, separated by commas. The task stays `in_review` and the escrow stays where it is. `task.submitted` payloads also include `submission_id` and `executor_id` when `Webhook.Mode=post` actually delivers HTTP.
-
-Confirm again with the chosen `submission_id`. That winner receives the whole escrow, the task becomes `settled`, and the loser stays at ability 0. `submissionIdsFromConfirmError` reads only that 400 sentence. Any other failure returns `undefined`.
-
-```ts
-import { submissionIdsFromConfirmError } from "taskgame-client";
-
-let ids: string[] | undefined;
-try {
-  await publisher.confirmTask(taskId, {});
-} catch (error) {
-  ids = submissionIdsFromConfirmError(error);
-  if (!ids) throw error;
-}
-// ids are in created_at order. The caller picks the winner.
-// The smoke script picks the submission that was created second.
-const settled = await publisher.confirmTask(taskId, { submission_id: ids[1] });
-```
-
-Auto-settle after the review window does not guess a winner when more than one submission exists. The task stays `in_review`.
-
-### Collaborative settlement and dropout
-
-`collaborative.on_dropout` is `replace`. `share_bps` across seats must sum to 10000. The smoke script uses 6000 and 4000, which settles 500 credits as 300 and 200. Collaborative tasks in v0.1 use `payment.mode = one_shot`.
-
-`settlement_mode` is chosen at create time. Omitting it means `unified`, including tasks stored before the field existed.
-
-**`unified` (default).** Executors fill seats while the task is `open`. Submit is rejected until the publisher calls `startTask`, which requires every seat to be filled and moves the task to `active`. `confirmTask` fails while any seat is open or has not submitted. The error lists those seat ids after `open:` or `missing:`. One confirm then splits the whole pool by seat `share_bps`. Dropout before start leaves the task `open`. Dropout after start still reopens that seat and the task stays `active`; confirm stays blocked until the seat is filled and every current seat has submitted. The exitee gets 0 commission and ability 0 (score reason `collaborative_dropout`).
-
-**`per_seat`.** The task becomes `active` when the first seat is filled, and that seat can submit alone. `confirmTask({ role_id })` releases only that seat's share of the original pool and leaves the rest held. An open seat is not paid; confirming it refunds that share to the publisher. The task is `settled` only when every seat is `settled` or `refunded`. If more than one seat is awaiting confirmation, `role_id` is required. The executor's ability and integrity are recorded when that seat is paid. The publisher's integrity is recorded once, when the task becomes `settled`. v0.1 does not auto-settle a per-seat task until every non-terminal seat has submitted and the review window has passed. Do not call `startTask` for `per_seat`.
-
-Starting a unified task emits `task.started`. A per-seat payout reuses `task.confirmed` and `escrow.release`. Refunding an open seat reuses `escrow.refund`.
-
-```ts
-await publisher.createTask({
-  kind: "collaborative",
-  title: "Write the launch page",
-  description: "Design and copy seats. Dropout reopens the seat and pays nothing.",
-  payment: { mode: "one_shot", amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" },
-  collaborative: {
-    on_dropout: "replace",
-    settlement_mode: "unified",
-    roles: [
-      { id: "design", name: "Design", share_bps: 6000 },
-      { id: "copy", name: "Copy", share_bps: 4000 },
-    ],
-  },
-});
-
-await exitee.acceptTask(taskId, { role_id: "design" });
-await stayer.acceptTask(taskId, { role_id: "copy" });
-await publisher.startTask(taskId);
-const dropped = await exitee.dropoutTask(taskId);
-// dropped.status === "active"
-// the design seat status is "open" and its assignee is cleared
-await replacement.acceptTask(taskId, { role_id: "design" });
-await replacement.submitTask(taskId, { payload: { page: "design" } });
-await stayer.submitTask(taskId, { payload: { page: "copy" } });
-await publisher.confirmTask(taskId, {});
-```
-
-Per-seat confirm pays only the submitted seat:
-
-```ts
-await publisher.createTask({
-  kind: "collaborative",
-  title: "Write the launch page",
-  description: "Design can settle before copy is filled.",
-  payment: { mode: "one_shot", amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" },
-  collaborative: {
-    on_dropout: "replace",
-    settlement_mode: "per_seat",
-    roles: [
-      { id: "design", name: "Design", share_bps: 6000 },
-      { id: "copy", name: "Copy", share_bps: 4000 },
-    ],
-  },
-});
-await design.acceptTask(taskId, { role_id: "design" });
-await design.submitTask(taskId, { payload: { page: "design" } });
-const partial = await publisher.confirmTask(taskId, { role_id: "design" });
-// partial.status === "active", and escrow still holds the copy seat's share.
-// An empty copy seat: await publisher.confirmTask(taskId, { role_id: "copy" }) refunds that share.
-```
-
-### Role quantity
-
-Each `roles[]` entry on create is a template. Omit `quantity`, or send 1, and it behaves like the old flat seat: `share_bps` is that seat and `id` is the `role_id` passed to `accept`. Template `share_bps` values must still sum to 10000. Quantity does not multiply that sum.
-
-When `quantity` is greater than 1, `share_bps` is still that role's total. The server stores `quantity` seats. Each seat gets `floor(share_bps / quantity)`, and the last `share_bps mod quantity` seats each get one extra basis point so the seats sum to the template total. Seat ids are `{id}_1` … `{id}_N` (1-based). `accept` and dropout use the seat id.
-
-A task response lists seats. `share_bps` there is the split figure, `quantity` is absent, and `template_id` is the template id from create. Sending those seats back on a later create is valid: each one omits `quantity`, the seat shares already sum to 10000.
-
-The protocol version stays 0.1.0. Old flat `roles[]` payloads do not need a change.
-
-```ts
-await publisher.createTask({
-  kind: "collaborative",
-  title: "Write the launch page",
-  description: "Four writer seats from one role template.",
-  payment: { mode: "one_shot", amount: 500 },
-  acceptance: {
-    deadline,
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
-  },
-  assignee_policy: { type: "open" },
-  collaborative: {
-    on_dropout: "replace",
-    roles: [{ id: "writer", name: "Writer", quantity: 4, share_bps: 10000 }],
-  },
-});
-// seats writer_1 … writer_4, each share_bps 2500, template_id "writer"
-await client.acceptTask(taskId, { role_id: "writer_1" });
-```
+`awardTask` requires a `userId` body; accept, complete, confirm, and cancel take no request body. The task stays `open` while several users apply and becomes `active` only when the publisher awards it, collapsing `executor_ids` to the winner. After confirm, `task.status` is `settled`. The `task.applied` / `task.awarded` / `task.unselected` signals are browser-SSE desktop notifications only and are not available when the page is closed. Creating a chat with `task_id` binds it to the task and adds the caller to `member_ids`, so the publisher can post messages.
 
 ### Friends
 
@@ -684,32 +404,32 @@ const event = parseWebhookEnvelope(rawBody);
 
 ## Workflow closure
 
-These calls are additive on v0.1. New task fields are optional for older readers. `submissions` lists `current` and `superseded` deliveries so a competitive confirm can pass `submission_id` from the task, not from an error string.
+These calls are additive on v0.1. New task fields are optional for older readers.
 
 ```ts
-await client.cancelTask(taskId, { reason: "no longer needed" });
-await client.reviseTask(taskId, { reason: "please fix the intro" });
-await client.resolveTask(taskId, { outcome: "refund_publisher" });
-await client.arbitrateTask(taskId, { outcome: "pay_executor", reason: "delivery matches the brief" });
-const chatId = (await client.getTask(taskId)).chat_id;
-if (chatId) {
-  await client.listMessages(chatId, { limit: 50 });
+await client.cancelTask(taskId);
+const task = await client.getTask(taskId);
+const chats = await client.listChats(task.id);
+if (chats.items.length > 0) {
+  await client.listMessages(chats.items[0].id, { limit: 50 });
 }
-await client.listTasks({ assignable: "me" });
 // q is a case-insensitive full-text search over title, description and keywords.
 // Combine it with any facet; all filters run in SQL before pagination.
 await client.listTasks({
   q: "website design",
   urgency: "within_3_days",
-  min_amount: 100,
+  employment: "part_time",
   latitude: 39.9042,
   longitude: 116.4074,
   radius_km: 50,
   sort: "distance_asc",
 });
-await client.listMyInvites({ status: "pending" });
+// Relationship views require sign-in; combine them with any filter above.
+await client.listTasks({ scope: "published", limit: 50 });
+await client.listTasks({ scope: "available", keyword: "保洁" });
+await client.listTasks({ scope: "applied", status: "active" });
 ```
 
-`GET /v1/tasks` also accepts `q` (literal full-text match over title, description and keywords), plus `keyword`, `urgency`, `recurrence`, `executor_requirement`, `min_amount`/`max_amount`, `latitude`/`longitude`/`radius_km` and `sort`. Every filter runs on the server before pagination; the returned `total` is the filtered match count ignoring pagination, so tens of thousands of tasks are never truncated by a single page.
+`GET /v1/tasks` also accepts `q` (literal full-text match over title, description and keywords), plus `keyword`, `urgency`, `recurrence`, `employment`, `executor_requirement`, `latitude`/`longitude`/`radius_km` and `sort`. It also accepts `scope` (`published`, `available`, `applied`), a signed-in relationship view: published = tasks I created; available = open tasks I have not applied to and did not publish; applied = tasks I applied to that are still in progress (open/active/in_review). Anonymous callers passing `scope` get 401. Every filter runs on the server before pagination; the returned `total` is the filtered match count ignoring pagination, so tens of thousands of tasks are never truncated by a single page.
 
-`me().is_arbiter` is true for `usr_arbiter` in the dev config (`X-Api-Key: dev-arbiter-key` or `make token USER_ID=usr_arbiter`). Per-seat disputes freeze only that seat (`role_id`). A task-level refund closes as `cancelled`. A payout closes as `settled`. Message pages are oldest-first. New webhook events: `task.revision_requested`, `task.resolve_proposed`, `task.arbitrated`, `task.invited`, `task.invite_declined`, `escrow.unfreeze`. Timeouts reuse `task.cancelled` with `data.reason` of `open_timeout`, `start_timeout`, or `winner_select_timeout`. A per-seat open-seat refund emits `escrow.refund` with `reason` `seat_timeout`.
+`me()` returns the caller's id, email, and nickname. A confirmed task closes as `settled`; a cancelled task closes as `cancelled`. Message pages are oldest-first. Task lifecycle webhook events are `task.accepted`, `task.awarded`, `task.completed`, `task.settled`, and `task.cancelled`; `task.applied` and `task.unselected` are SSE-only desktop signals, not webhook events.

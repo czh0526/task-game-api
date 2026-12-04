@@ -105,7 +105,6 @@ type LargeColumn struct {
 
 var LargeColumns = []LargeColumn{
 	{Table: "users", Column: "avatar", RefColumn: "avatar_ref", MaxBytes: 2 << 20},
-	{Table: "submissions", Column: "payload", RefColumn: "payload_ref", MaxBytes: 256 << 10},
 	{Table: "webhook_deliveries", Column: "body", RefColumn: "body_ref", MaxBytes: 1 << 20},
 }
 

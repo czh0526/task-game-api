@@ -15,8 +15,8 @@ CONFIG ?= etc/taskgame.yaml
 GOARGS ?= -f $(CONFIG)
 
 # Regenerate handlers, types, and routes from taskgame.api.
-# Re-apply handler status codes and the submit-body decoder afterwards; do not
-# replace taskgame.go, internal/config, internal/svc, or internal/middleware.
+# Re-apply handler status codes afterwards; do not replace taskgame.go,
+# internal/config, internal/svc, or internal/middleware.
 generate:
 	goctl api go -api taskgame.api -dir . -style goZero
 
@@ -29,7 +29,7 @@ build:
 test:
 	go test ./...
 
-# MySQL 8 tests, including the concurrent settle, timeout, and webhook cases.
+# MySQL 8 tests, including the concurrent confirm, lifecycle, and webhook cases.
 # Start the three cells first: docker compose up -d
 # The account needs CREATE DATABASE (the compose root user does); tests create
 # their own temporary schemas on cell 0.
@@ -48,8 +48,8 @@ run:
 	go run . $(GOARGS)
 
 # The API must already be listening (make run). scripts/smoke.sh covers
-# exclusive, competitive winner_take_all, collaborative on_dropout=replace,
-# and exclusive/competitive milestone payments.
+# the full lifecycle (create → two accept → publisher award → complete →
+# confirm → cancel), chat, scores, webhook, friends, and profile.
 smoke:
 	bash scripts/smoke.sh
 

@@ -1,11 +1,12 @@
 /**
  * One global unread counter for the top bar, independent of which page is
- * open. It re-reads the friends list whenever the SSE channel signals a change
- * (and on a slow fallback poll), so the badge is not tied to the friends screen.
+ * open. It re-reads the friends list and the notification unread count whenever
+ * the SSE channel signals a change (and on a slow fallback poll), so the badge
+ * is not tied to a screen. The bell opens the notification center.
  *
- * Scope note: the server exposes unread_count only on friends, so this counter
- * covers 1:1 chats with friends. Desktop notifications are signal-driven and
- * therefore also cover direct chats with people who are not friends.
+ * Scope note: direct-chat unread is the sum over friends; notification unread
+ * comes from GET /v1/me/notifications/unread-count. Desktop notifications are
+ * signal-driven and therefore also cover direct chats with non-friends.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { TaskGameClient } from "taskgame-client";
@@ -30,8 +31,12 @@ export function useUnreadTotal(
         return;
       }
       try {
-        const list = await client.listFriends({ signal });
-        if (!signal?.aborted) setTotal(sumUnread(list));
+        const [list, count] = await Promise.all([
+          client.listFriends({ signal }),
+          // A failed notification read only drops that part; keep the chat count.
+          client.getNotificationUnreadCount({ signal }).catch(() => null),
+        ]);
+        if (!signal?.aborted) setTotal(sumUnread(list) + cleanCount(count?.unread_count));
       } catch {
         // Keep the last known number; a failed read should not flash zero.
       }
@@ -72,4 +77,8 @@ export function useUnreadTotal(
   }, [client, signedIn, userId, refresh]);
 
   return total;
+}
+
+function cleanCount(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }

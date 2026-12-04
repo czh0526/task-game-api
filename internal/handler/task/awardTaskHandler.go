@@ -11,16 +11,16 @@ import (
 	"github.com/zeromicro/go-zero/rest/httpx"
 )
 
-func StartTaskHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+func AwardTaskHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req types.StartTaskReq
+		var req types.AwardTaskReq
 		if err := httpx.Parse(r, &req); err != nil {
 			httpx.ErrorCtx(r.Context(), w, biz.Invalid(err.Error()))
 			return
 		}
 
-		l := task.NewStartTaskLogic(r.Context(), svcCtx)
-		resp, err := l.StartTask(&req)
+		l := task.NewAwardTaskLogic(r.Context(), svcCtx)
+		resp, err := l.AwardTask(&req)
 		if err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)
 		} else {

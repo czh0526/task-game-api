@@ -31,5 +31,8 @@ type Dialect interface {
 	// attribute paths the filter uses, not user input.
 	AttrExpr(path string) string
 	ExecutorReqSQL() string
+	// ExecutorIDsContainsSQL matches an id inside the executor_ids JSON array;
+	// negate selects the NOT-contains form. It consumes one ? bound to a user id.
+	ExecutorIDsContainsSQL(negate bool) string
 	HaversineSQL() string
 }

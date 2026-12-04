@@ -25,7 +25,7 @@
 | 域 | 路由键 | 典型数据 |
 |---|---|---|
 | `user` | `user_id` | users、user_avatars、score_events、friends、friend_groups、friend_group_members、friend_requests |
-| `task` | `task_id`（或发布者 `user_id`） | tasks、submissions、escrow_accounts、escrow_entries、webhooks、deliveries、invites |
+| `task` | `task_id`（或发布者 `user_id`） | tasks、webhooks、deliveries |
 | `message` | `ChatKey`：直聊为 `OrderedPair(a,b)` 即 `low#high`，其它为 `chat_id` | chats、messages、chat_reads |
 
 三域的 DSN 列表**可以相同也可以不同**——这是这套设计的全部意义所在。
@@ -127,16 +127,16 @@
 两个边界的后续状态：
 
 1. `AssignInTx` 已落地（`internal/store/domain/intx_test.go`）：控制面与业务库共置时，目录行与业务行写在同一事务；非共置时退化为最终一致，并由幂等重试与 saga 补偿兜底。
-2. 只有带聚合根 key 的调用经过 `TxScope`；只有 id 的广播写（`Delivery.Finish`、`FriendRepo` 的 UPDATE/DELETE、`EscrowEntry`、`Submission.MarkStatus`）仍扇出到域内各片，靠"只有持有行的一片真正变更"工作，不受 `TxScope` 约束。资金类跨 user/task 操作已由 `internal/compensation` 覆盖，迁移窗口由 `plane.SQLFence` 覆盖；其余广播写仍保持幂等扇出。
+2. 只有带聚合根 key 的调用经过 `TxScope`；只有 id 的广播写（`Delivery.Finish`、`FriendRepo` 的 UPDATE/DELETE）仍扇出到域内各片，靠"只有持有行的一片真正变更"工作，不受 `TxScope` 约束。跨域写入由 `internal/compensation` 覆盖，迁移窗口由 `plane.SQLFence` 覆盖；其余广播写仍保持幂等扇出。
 
 ### 阶段 2：三个域逐个切流
 
 按依赖顺序切：**user → task → message**。每切一个域跑一轮完整 smoke。
 
-- **User 域**：`Ensure`、`Get`、`InsertRegistered`、`GetByEmail`、`SetNickname`、`SetAvatar`、`AddBalance`、`ApplyScore`。
+- **User 域**：`Ensure`、`Get`、`InsertRegistered`、`GetByEmail`、`SetNickname`、`SetAvatar`、`ApplyScore`。
   - `GetByEmail` 必须改走 `global_unique`：`Owner(email) → user_id → ResolveExisting(user, id)`。
-  - 余额/积分是资金操作，最后切，且切之前先确认 `global_unique` 的 SQL 实现已上线。
-- **Task 域**：任务、出价、托管账本、投递、邀请。
+  - 积分写入最后切，且切之前先确认 `global_unique` 的 SQL 实现已上线。
+- **Task 域**：任务、投递。
   - `ClaimDueReview`、`ListSweep` 这类扫描操作扇出到 task 域所有片，合并后按 `(created_at, id)` 排序。
 - **Message 域**：`InsertChat`/`InsertMessage` 用 `DomainRouter.ResolveChat` 按 `ChatKey` 定位，`ListMessages` 同理。
   - 直聊的 `FindDirect` 仍需跨片查（消息域自己的 `firstOf`），或依赖目录按 `low#high` 直接命中。
@@ -163,7 +163,7 @@
 
 最后在实际数据上做一次消息域扩容演练：加一片 → 迁一部分 chat → 改目录行 → 校验 → 删除旧行。这是 `Topology.AddShard` 和 `PlanShrink` 的第一次真实使用。
 
-**阶段 4 实现状态**：规则与护栏已落地：共置时保持本地事务，`TxScope` 拒绝同域跨片写，`internal/compensation` 处理跨 user/task 资金 saga，`plane.SQLFence` 冻结迁移窗口写入，`SQLDirectory` 缓存 + ReplicaDSN 提供控制面可用性，`/metrics` 暴露目录命中率、控制面 QPS、跨域事务数、冻结写与补偿次数。message/user/task 三域的物理切分演练工具与 SQLite 自动化均已交付；真机 MySQL 上也已完成会话级 cutover/rollback、新消息落片校验与跨进程 SSE 验证。
+**阶段 4 实现状态**：规则与护栏已落地：共置时保持本地事务，`TxScope` 拒绝同域跨片写，`internal/compensation` 处理跨域 saga，`plane.SQLFence` 冻结迁移窗口写入，`SQLDirectory` 缓存 + ReplicaDSN 提供控制面可用性，`/metrics` 暴露目录命中率、控制面 QPS、跨域事务数、冻结写与补偿次数。message/user/task 三域的物理切分演练工具与 SQLite 自动化均已交付；真机 MySQL 上也已完成会话级 cutover/rollback、新消息落片校验与跨进程 SSE 验证。
 
 ---
 
@@ -173,8 +173,8 @@
 |---|---|---|---|
 | 注册 | 新 `user_id` | `Unique.Reserve` → `Resolve(user)` → users + 目录 | 单域 |
 | 邮箱登录 | email | `Unique.Owner` → `ResolveExisting(user, id)` | 只读 |
-| 发布任务 | `task_id`（或 owner） | `Resolve(task)` → tasks + 目录；若扣余额则跨 user/task 域 | 见第 6 节 |
-| 接单 / 提交 / 结算 | `task_id` | `ResolveExisting(task)` → task 域内 tasks + escrow + submissions | 单域 |
+| 发布任务 | `task_id`（或 owner） | `Resolve(task)` → tasks + 目录 | 见第 6 节 |
+| 接单 / 选定 / 完成 / 确认 / 取消 | `task_id` | `ResolveExisting(task)` → task 域内 tasks | 单域 |
 | 发消息 | `ChatKey` | `ResolveChat` → 消息域 → chats + messages | 单域 |
 | 读会话 | `ChatKey` | 同上，目录命中直接定位 | 只读 |
 | 好友添加 | `user_id`（双方） | 双方 user 域各写一行（沿用现有双写） | 两次单域写 |
@@ -186,7 +186,7 @@
 
 ## 6. 最大的难点：事务边界
 
-`engine.call`（`internal/engine/idem.go:48`）目前把所有业务都包在一次 `e.store.InTx` 里。按域后，一次事务可能同时碰 user 域和 task 域，例如"发布任务时扣发布者余额"。没有 2PC，只有三条路：
+`engine.call`（`internal/engine/idem.go:48`）目前把所有业务都包在一次 `e.store.InTx` 里。按域后，一次事务可能同时碰 user 域和 task 域，例如"发布任务时同时写用户与任务域"。没有 2PC，只有三条路：
 
 1. **共置规避（默认）**：三域 DSN 相同、路由键都从 `user_id` 派生，则事务仍在一个库。绝大多数操作走这条，也是阶段 0/1 的配置。
 2. **同域约束**：`TxScope.Pin` 拦住"同一域跨两个片"的事务，返回 `ErrCrossShard`。这是硬错误，宁可失败也不能静默变成 2PC。
@@ -194,7 +194,7 @@
 
 **需要逐一审计的跨域点**（按风险从高到低）：
 
-- `AddBalance` / `ApplyScore` 与任务结算：资金操作，绝不能最终一致地"扣了没加"；优先用共置规避，切分后必须引入明确的补偿事务与对账。
+- `ApplyScore` 与任务确认：积分写入绝不能最终一致地"少写一半"；优先用共置规避，切分后必须引入明确的补偿事务与对账。
 - `emit()` 通知：事件扇出到成员，本身已是事务后异步，天然适合 outbox，不受影响。
 - `InsertFriendship` 双写：现有实现已是"两个单库写"，容忍最终一致，可直接迁移。
 - `Idem` 记录：必须与主操作同一个域同一个事务，否则重放会读到不一致状态；按主域归属，不要单独成域。
@@ -210,7 +210,7 @@
 3. **单域切分时才搬数据**：以消息域为例，按 `ChatKey` 把选中的 chat 及其 messages 复制到新库，校验行数与 checksum，再切目录行指向新片，最后删旧行。整个过程在维护窗口做，`PlanShrink` 只枚举 key、不执行迁移。
 4. **回滚**：逻辑分域阶段把开关拨回 `cell` 即可；物理切分之后回滚需要反向迁移目录行与数据，因此每个域的切分必须单独可回滚、单独验证。
 
-**阶段 4 演练实现状态**：第 1 项目录回填由 `shardmigrate.Backfill` 实现（幂等，冲突只报告不覆盖）；第 3/4 项已实现为 `cmd/shardctl` 的 `init / plan / copy / verify / cutover / cleanup / rollback`，支持 `-entity=message|user|task`。message 域搬 chats、messages、chat_reads、legacy chat_shards，并重建消息序号与阅读游标的映射；user 域搬用户、余额/积分、积分事件、好友（双写行只复制不删源）、分组、幂等记录；task 域搬任务、投递、托管账本与流水、邀请。目录改写走 `SQLDirectory.ReassignBatch` 的 CAS + 单事务，避免过期脚本覆盖已有映射。演练同时修复了 `Resolver.Place` 不返回目录权威片号的问题。webhooks/deliveries 按 owner/delivery id 路由，不随任务搬迁；冻结写入、跨 user/task 资金 saga、控制面缓存/副本与 `/metrics` 可观测性均已落地（见 `docs/physical-shard-drill.md` 第 7 节），真机 MySQL 执行仍待补。
+**阶段 4 演练实现状态**：第 1 项目录回填由 `shardmigrate.Backfill` 实现（幂等，冲突只报告不覆盖）；第 3/4 项已实现为 `cmd/shardctl` 的 `init / plan / copy / verify / cutover / cleanup / rollback`，支持 `-entity=message|user|task`。message 域搬 chats、messages、chat_reads、legacy chat_shards，并重建消息序号与阅读游标的映射；user 域搬用户、积分、积分事件、好友（双写行只复制不删源）、分组、幂等记录；task 域搬任务、投递。目录改写走 `SQLDirectory.ReassignBatch` 的 CAS + 单事务，避免过期脚本覆盖已有映射。演练同时修复了 `Resolver.Place` 不返回目录权威片号的问题。webhooks/deliveries 按 owner/delivery id 路由，不随任务搬迁；冻结写入、跨域 saga、控制面缓存/副本与 `/metrics` 可观测性均已落地（见 `docs/physical-shard-drill.md` 第 7 节），真机 MySQL 执行仍待补。
 
 ---
 

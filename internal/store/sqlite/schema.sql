@@ -1,10 +1,9 @@
 -- SQLite schema for Task Game Open Protocol v0.1.
 -- JSON columns are TEXT. The MySQL store keeps the same text columns.
--- INTEGER amounts are simulated credits. Timestamps are UTC, fixed-width RFC3339.
+-- Timestamps are UTC, fixed-width RFC3339.
 
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
-    balance INTEGER NOT NULL,
     integrity INTEGER NOT NULL,
     ability INTEGER NOT NULL,
     created_at TEXT NOT NULL,
@@ -40,7 +39,6 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
     title TEXT NOT NULL,
     description TEXT NOT NULL,
     -- JSON array of task keywords (strings), used for homepage categorization.
@@ -49,32 +47,15 @@ CREATE TABLE IF NOT EXISTS tasks (
     attributes TEXT NOT NULL DEFAULT '{}',
     status TEXT NOT NULL,
     publisher_id TEXT NOT NULL,
-    payment_mode TEXT NOT NULL,
-    payment_amount INTEGER NOT NULL,
-    payment_conditions TEXT NOT NULL,
-    milestones TEXT NOT NULL,
     acceptance_deadline TEXT NOT NULL,
     acceptance_quality TEXT NOT NULL,
     acceptance_constraints TEXT NOT NULL,
-    review_hours INTEGER NOT NULL,
-    assignee_policy TEXT NOT NULL,
-    competitive TEXT,
-    collaborative TEXT,
     executor_ids TEXT NOT NULL,
-    winning_submission_id TEXT,
     review_deadline TEXT,
-    escrow_id TEXT NOT NULL DEFAULT '',
-    dispute_reason TEXT NOT NULL DEFAULT '',
     cancel_reason TEXT NOT NULL DEFAULT '',
     cancel_code TEXT NOT NULL DEFAULT '',
     cancelled_at TEXT,
     chat_id TEXT NOT NULL DEFAULT '',
-    funded_at TEXT,
-    start_deadline TEXT,
-    winner_select_deadline TEXT,
-    dispute_role_id TEXT NOT NULL DEFAULT '',
-    resolve_json TEXT NOT NULL DEFAULT '',
-    max_revisions INTEGER NOT NULL DEFAULT 3,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -82,44 +63,6 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks (created_at, id);
 CREATE INDEX IF NOT EXISTS idx_tasks_review ON tasks (status, review_deadline);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks (status, created_at, id);
-
-CREATE TABLE IF NOT EXISTS submissions (
-    id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL,
-    milestone_id TEXT NOT NULL DEFAULT '',
-    executor_id TEXT NOT NULL,
-    payload TEXT NOT NULL,
-    -- Large payloads (>4KB) live in the BlobStore and payload keeps '{}' so
-    -- legacy readers still see valid JSON. Reads prefer the ref.
-    payload_ref TEXT NOT NULL DEFAULT '',
-    note TEXT NOT NULL DEFAULT '',
-    role_id TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'current',
-    created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_submissions_task ON submissions (task_id, created_at, id);
-
-CREATE TABLE IF NOT EXISTS escrow_accounts (
-    id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL UNIQUE,
-    held INTEGER NOT NULL,
-    frozen INTEGER NOT NULL,
-    currency TEXT NOT NULL,
-    -- Compare-and-swap token. Updates match the version they read.
-    version INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS escrow_entries (
-    id TEXT PRIMARY KEY,
-    escrow_id TEXT NOT NULL,
-    type TEXT NOT NULL,
-    amount INTEGER NOT NULL,
-    to_user_id TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_escrow_entries ON escrow_entries (escrow_id, created_at, id);
 
 CREATE TABLE IF NOT EXISTS webhooks (
     id TEXT PRIMARY KEY,
@@ -171,20 +114,6 @@ CREATE TABLE IF NOT EXISTS chats (
 );
 
 CREATE INDEX IF NOT EXISTS idx_chats_task ON chats (task_id);
-
-CREATE TABLE IF NOT EXISTS invites (
-    id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    role_id TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_invites_task ON invites (task_id, created_at, id);
-CREATE INDEX IF NOT EXISTS idx_invites_user ON invites (user_id, status, created_at, id);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_invites_task_user ON invites (task_id, user_id);
 
 CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY,
@@ -244,6 +173,21 @@ CREATE TABLE IF NOT EXISTS score_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_score_events_user ON score_events (user_id, created_at, id);
+
+-- Notification center entries. Recipient (user_id) is the shard key, and entries
+-- carry ids only so the client can re-read the task and actor by id. read_at
+-- is NULL until the recipient marks the entry read.
+CREATE TABLE IF NOT EXISTS notification_records (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    actor_user_id TEXT NOT NULL,
+    read_at TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_records_user ON notification_records (user_id, created_at DESC, id DESC);
 
 -- Friendships are mutual and stored once per pair (user_low < user_high).
 -- friend_requests.pair_low / pair_high use the same order so only one pending

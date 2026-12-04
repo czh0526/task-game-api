@@ -31,9 +31,8 @@ Auth is one header. `apiKey(...)` sends `X-Api-Key`. `bearer(...)` sends `Author
 | --- | --- |
 | `X-Api-Key: dev-publisher-key` | `usr_publisher` |
 | `X-Api-Key: dev-executor-key` | `usr_executor` |
-| `X-Api-Key: dev-arbiter-key` | `usr_arbiter` |
 
-Mint a JWT with `make token` (`sub` is the user id) and pass the raw token to `bearer`. `register` and `login` are public and return that same HS256 token (`access_token`, `sub` is `user.id`). They do not send credentials already set on the client. `me()` reads the caller, including `nickname` and `is_arbiter` when the user is in `Escrow.ArbiterUserIds`. `updateMe({ nickname })` sets that display name. Passwords are 8 to 72 bytes; the server stores bcrypt.
+Mint a JWT with `make token` (`sub` is the user id) and pass the raw token to `bearer`. `register` and `login` are public and return that same HS256 token (`access_token`, `sub` is `user.id`). They do not send credentials already set on the client. `me()` reads the caller, including `nickname`. `updateMe({ nickname })` sets that display name. Passwords are 8 to 72 bytes; the server stores bcrypt.
 
 ```ts
 import { TaskGameClient, bearer } from "taskgame-client";
@@ -57,20 +56,12 @@ const publisher = new TaskGameClient({
   auth: apiKey("dev-publisher-key"),
 });
 
-const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 try {
   const task = await publisher.createTask(
     {
-      kind: "exclusive",
       title: "Translate release notes",
       description: "Translate the v0.1 notes from Chinese to English.",
-      payment: { mode: "one_shot", amount: 500 },
-      acceptance: {
-        deadline,
-        quality: "Meets the written acceptance bar",
-        review_hours: 72,
-      },
-      assignee_policy: { type: "open" },
+      keywords: ["translation", "release"],
     },
     { idempotencyKey: "create-1" },
   );
@@ -85,13 +76,13 @@ try {
 
 `idempotencyKey` is sent as `Idempotency-Key` on the operations that declare it. The same key with the same request replays the stored response. The same key with a different request throws `IdempotencyConflictError` (HTTP 409, code `idempotency_conflict`).
 
-Runnable exclusive path (matches `scripts/smoke.sh`): `npm run example:exclusive`.
+Runnable path (matches `scripts/smoke.sh`): `npm run example:exclusive`. The task flow is publish → multiple users `acceptTask` (task stays `open`) → publisher `awardTask(taskId, userId)` (task becomes `active`, only the winner remains in `executor_ids`) → winner `completeTask` → publisher `confirmTask`. Only the publisher may award; `task.applied` / `task.awarded` / `task.unselected` are browser-SSE desktop signals.
 
 `listFriends`, `createFriendRequest`, `acceptFriendRequest`, `declineFriendRequest`, `cancelFriendRequest`, `unfriend`, and the `friend-groups` methods follow the friend routes in OpenAPI. A new request is HTTP 201. If the other user already has a pending request toward the caller, `createFriendRequest` returns 200 with `status: "accepted"`. `setFriendGroup(userId, { group_id: null })` moves that friend to the ungrouped bucket. Friend objects do not include email. Each friend includes `unread_count` and `direct_chat_id` for that pair's direct chat only. `markChatRead(chatId)` moves the caller's cursor to the newest message. `markChatRead(chatId, { message_id })` stops at that message. Listing messages does not mark them read.
 
 `createChat({ type: "direct", user_id })` returns the one direct chat for that friend pair (201, same id on a later call). `createChat({ member_ids })` still creates a group chat. Chat responses include `type`: `task`, `direct`, or `group`.
 
-Competitive confirm with more than one submission needs `submission_id`. Collaborative `on_dropout` is `replace` (the exitee gets 0 commission and 0 ability, and the seat returns to `open`). `settlement_mode` is `per_seat` or `unified` (default). Unified tasks stay `open` until the publisher calls `startTask` with every seat filled, then one `confirmTask` after every seat has submitted. Per-seat confirm passes `role_id` and releases only that seat. A collaborative role may set `quantity`; `share_bps` is that role's total and still sums to 10000 across roles. The server expands the seats. Webhook `X-Signature` is hex HMAC-SHA256 of the raw body: `verifyWebhookSignature`. `task.started` is emitted when a unified task starts. Details and Chinese text are in [`docs/client-ts.md`](../../docs/client-ts.md).
+`awardTask(taskId, userId)` is publisher-only and sends `{"userId":"..."}`; accept, complete, confirm, and cancel take no extra parameters. Webhook `X-Signature` is hex HMAC-SHA256 of the raw body; verify it with `verifyWebhookSignature`. Details and Chinese text are in [`docs/client-ts.md`](../../docs/client-ts.md).
 
 ## 安装
 
@@ -133,4 +124,4 @@ const me = await publisher.me();
 
 写操作用 `idempotencyKey` 发送 `Idempotency-Key`。同一把 key、同一请求会重放已保存的响应。同一把 key、不同请求抛出 `IdempotencyConflictError`（HTTP 409，`idempotency_conflict`）。
 
-可运行的独占路径与 `scripts/smoke.sh` 一致：`npm run example:exclusive`。竞争任务有多份提交时，确认必须带 `submission_id`。协作任务的 `on_dropout` 是 `replace`（退出者佣金 0、能力分 0，席位回到 `open`）。协作角色可以带 `quantity`；`share_bps` 是该角色合计，各角色相加仍是 10000，席位由服务端展开。Webhook 的 `X-Signature` 是原始 body 的 HMAC-SHA256 十六进制，用 `verifyWebhookSignature` 校验。中英步骤见 [`docs/client-ts.md`](../../docs/client-ts.md)。
+可运行的通用流程与 `scripts/smoke.sh` 一致：`npm run example:exclusive`。任务流程为发布 → 多人 `acceptTask`（期间保持 `open`）→ 发布者 `awardTask(taskId, userId)`（`active`，`executor_ids` 收敛为唯一中选者）→ 中选者 `completeTask` → 发布者 `confirmTask`；只有发布者能选定。`task.applied` / `task.awarded` / `task.unselected` 是浏览器 SSE 桌面通知。`awardTask` 带 `{"userId":"..."}` 请求体，接受、完成、确认和取消都不带请求体。Webhook 的 `X-Signature` 是原始 body 的 HMAC-SHA256 十六进制，用 `verifyWebhookSignature` 校验。中英步骤见 [`docs/client-ts.md`](../../docs/client-ts.md)。

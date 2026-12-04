@@ -67,17 +67,11 @@ Auth:
 Store:
   Driver: sqlite
   DSN: %q
-Escrow:
-  InitialBalance: 1000000
-  Currency: credits
 Webhook:
   Mode: log
   Interval: 1s
   Timeout: 1s
   MaxAttempts: 2
-AutoSettle:
-  Enabled: false
-  Interval: 1s
 `, port, dsn)
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -108,16 +102,14 @@ AutoSettle:
 	if status, raw := do(t, http.MethodGet, base+"/v1/tasks", "", nil); status != http.StatusOK {
 		t.Fatalf("anonymous market listing %d %s", status, raw)
 	}
+	// A scope is tied to a signed-in caller, so anonymous requests are 401.
+	if status, raw := do(t, http.MethodGet, base+"/v1/tasks?scope=published", "", nil); status != http.StatusUnauthorized {
+		t.Fatalf("anonymous scoped listing %d %s", status, raw)
+	}
 	if status, _ := do(t, http.MethodPost, base+"/v1/tasks", "", nil); status != http.StatusUnauthorized {
 		t.Fatalf("anonymous create status %d", status)
 	}
-	if status, _ := do(t, http.MethodGet, base+"/v1/tasks?assignable=me", "", nil); status != http.StatusUnauthorized {
-		t.Fatalf("anonymous assignable status %d", status)
-	}
-
-	deadline := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	createBody := map[string]any{
-		"kind":        "exclusive",
 		"title":       "Translate release notes",
 		"description": "Translate the v0.1 notes from Chinese to English.",
 		"keywords":    []string{"translation", "docs", "docs"},
@@ -127,11 +119,6 @@ AutoSettle:
 			"recurrence":            "weekly",
 			"executor_requirements": []string{"human", "experienced", "human"},
 		},
-		"payment":     map[string]any{"mode": "one_shot", "amount": 500},
-		"acceptance": map[string]any{
-			"deadline": deadline, "quality": "Complete translation", "review_hours": 72,
-		},
-		"assignee_policy": map[string]any{"type": "open"},
 	}
 	status, raw := do(t, http.MethodPost, base+"/v1/tasks", "dev-publisher-key", createBody, "Idempotency-Key", "http-create")
 	if status != http.StatusCreated {
@@ -148,7 +135,7 @@ AutoSettle:
 			ExecutorRequirements []string `json:"executor_requirements"`
 		} `json:"attributes"`
 	}
-	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" || created.Status != "draft" {
+	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" || created.Status != "open" {
 		t.Fatalf("create body %s", raw)
 	}
 	if len(created.Keywords) != 2 || created.Keywords[0] != "translation" || created.Keywords[1] != "docs" {
@@ -161,9 +148,36 @@ AutoSettle:
 	if len(a.ExecutorRequirements) != 2 || a.ExecutorRequirements[0] != "human" || a.ExecutorRequirements[1] != "experienced" {
 		t.Fatalf("executor_requirements round-trip / dedupe: %v", a.ExecutorRequirements)
 	}
-	status, raw = do(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/fund", "dev-publisher-key", nil)
-	if status != http.StatusOK {
-		t.Fatalf("fund %d %s", status, raw)
+
+	// scope=published is the caller's own tasks only, via either auth scheme.
+	readIDs := func(status int, raw []byte) []string {
+		t.Helper()
+		if status != http.StatusOK {
+			t.Fatalf("scoped listing %d %s", status, raw)
+		}
+		var page struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+			Total int64 `json:"total"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.Total != int64(len(page.Items)) {
+			t.Fatalf("scoped total %d, items %d", page.Total, len(page.Items))
+		}
+		ids := make([]string, 0, len(page.Items))
+		for _, item := range page.Items {
+			ids = append(ids, item.ID)
+		}
+		return ids
+	}
+	if ids := readIDs(do(t, http.MethodGet, base+"/v1/tasks?scope=published", "dev-publisher-key", nil)); len(ids) != 1 || ids[0] != created.ID {
+		t.Fatalf("publisher scope ids %v, want %s", ids, created.ID)
+	}
+	if ids := readIDs(do(t, http.MethodGet, base+"/v1/tasks?scope=published", "dev-executor-key", nil)); len(ids) != 0 {
+		t.Fatalf("executor scope ids %v, want none", ids)
 	}
 
 	tok, err := auth.SignHS256(c.Auth.JwtSecret, "usr_executor", time.Hour, time.Now())
@@ -171,16 +185,19 @@ AutoSettle:
 		t.Fatal(err)
 	}
 	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/accept", tok, map[string]any{})
-	if status != http.StatusOK {
+	if status != http.StatusOK || !strings.Contains(string(raw), `"status":"open"`) {
 		t.Fatalf("accept %d %s", status, raw)
 	}
-	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/submit", tok, map[string]any{
-		"payload": map[string]any{"body": "translated"}, "note": "done",
-	})
-	if status != http.StatusOK {
-		t.Fatalf("submit %d %s", status, raw)
+	// Acceptance only adds a candidate; the publisher's award activates the task.
+	status, raw = do(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/award", "dev-publisher-key", map[string]any{"userId": "usr_executor"})
+	if status != http.StatusOK || !strings.Contains(string(raw), `"status":"active"`) {
+		t.Fatalf("award %d %s", status, raw)
 	}
-	status, raw = do(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/confirm", "dev-publisher-key", map[string]any{})
+	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/complete", tok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("complete %d %s", status, raw)
+	}
+	status, raw = do(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/confirm", "dev-publisher-key", nil)
 	if status != http.StatusOK {
 		t.Fatalf("confirm %d %s", status, raw)
 	}
@@ -190,14 +207,11 @@ AutoSettle:
 	}
 	var got struct {
 		Status string `json:"status"`
-		Escrow struct {
-			Held int64 `json:"held"`
-		} `json:"escrow"`
 	}
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != "settled" || got.Escrow.Held != 0 {
+	if got.Status != "settled" {
 		t.Fatalf("final %+v", got)
 	}
 	status, raw = do(t, http.MethodGet, base+"/v1/users/usr_executor/scores", "dev-publisher-key", nil)
@@ -394,14 +408,9 @@ func exercisePasswordAuth(t *testing.T, base, secret string) {
 		t.Fatalf("executor body %s", raw)
 	}
 
-	deadline := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks", pub.AccessToken, map[string]any{
-		"kind":            "exclusive",
-		"title":           "Password account task",
-		"description":     "Created with a register JWT.",
-		"payment":         map[string]any{"mode": "one_shot", "amount": 500},
-		"acceptance":      map[string]any{"deadline": deadline, "quality": "Done", "review_hours": 72},
-		"assignee_policy": map[string]any{"type": "open"},
+		"title":       "Password account task",
+		"description": "Created with a register JWT.",
 	})
 	if status != http.StatusCreated {
 		t.Fatalf("jwt create %d %s", status, raw)
@@ -412,13 +421,14 @@ func exercisePasswordAuth(t *testing.T, base, secret string) {
 	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" {
 		t.Fatalf("jwt create body %s", raw)
 	}
-	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/fund", pub.AccessToken, nil)
-	if status != http.StatusOK {
-		t.Fatalf("jwt fund %d %s", status, raw)
-	}
 	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/accept", exe.AccessToken, map[string]any{})
-	if status != http.StatusOK || !strings.Contains(string(raw), `"active"`) {
+	if status != http.StatusOK || !strings.Contains(string(raw), `"open"`) {
 		t.Fatalf("jwt accept %d %s", status, raw)
+	}
+	// The publisher selects the candidate over the JWT chain as well.
+	status, raw = doBearer(t, http.MethodPost, base+"/v1/tasks/"+created.ID+"/award", pub.AccessToken, map[string]any{"userId": exe.User.ID})
+	if status != http.StatusOK || !strings.Contains(string(raw), `"active"`) {
+		t.Fatalf("jwt award %d %s", status, raw)
 	}
 }
 

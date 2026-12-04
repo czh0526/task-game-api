@@ -4,7 +4,6 @@ import { stageTone, viewerHint, viewerLabel, viewerRole } from "../src/taskDetai
 
 const base = {
   status: "open",
-  kind: "exclusive",
   publisher_id: "usr_a",
   executor_ids: [],
 };
@@ -14,49 +13,36 @@ test("viewer role follows identity before and after acceptance", () => {
   assert.equal(viewerRole(base, "usr_a"), "publisher");
   assert.equal(viewerRole(base, "usr_b"), "observer");
   assert.equal(viewerRole({ ...base, executor_ids: ["usr_b"] }, "usr_b"), "executor");
-  const collab = {
-    ...base,
-    kind: "collaborative",
-    collaborative: { roles: [{ assignee_user_id: "usr_c", status: "filled" }] },
-  };
-  assert.equal(viewerRole(collab, "usr_c"), "executor");
-  assert.equal(viewerRole(collab, "usr_d"), "observer");
+  assert.equal(viewerRole({ ...base, executor_ids: ["usr_b"] }, "usr_c"), "observer");
 });
 
-test("hint stops promising invites when the only slot is taken", () => {
-  assert.match(viewerHint(base, "usr_a"), /你可以邀请/);
-  const full = { ...base, executor_ids: ["usr_b"] };
-  assert.match(viewerHint(full, "usr_a"), /名额已满/);
-  assert.doesNotMatch(viewerHint(full, "usr_a"), /邀请合适的人/);
+test("open task waits for applicants and the publisher's selection", () => {
+  assert.equal(viewerHint(base, "usr_a"), "任务已发布，等待服务者接单，发布者选定后开始。");
+  assert.equal(viewerHint(base, "usr_b"), "任务正在招募服务者，选定后开始。");
+  assert.equal(viewerHint({ ...base, executor_ids: ["usr_b"] }, "usr_b"), "已接单，等待发布者选定。");
 });
 
 test("hint tells the publisher and the executor whose turn it is", () => {
-  assert.match(viewerHint({ ...base, status: "draft" }, "usr_a"), /注资/);
-  assert.match(viewerHint({ ...base, status: "draft" }, "usr_b"), /雇主/);
-  assert.match(viewerHint({ ...base, status: "open" }, "usr_a"), /等待服务者接单/);
-  assert.match(viewerHint({ ...base, status: "open" }, "usr_b"), /接单/);
-  assert.match(viewerHint({ ...base, status: "active" }, "usr_a"), /发起结算/);
-  assert.match(viewerHint({ ...base, status: "in_review" }, "usr_a"), /发起结算/);
-  assert.match(viewerHint({ ...base, status: "in_review" }, "usr_b"), /等待雇主发起结算/);
-  assert.match(viewerHint({ ...base, status: "disputed" }, "usr_a"), /协商方案/);
-  assert.match(viewerHint({ ...base, status: "settled" }, "usr_a"), /已结算/);
-  assert.match(viewerHint({ ...base, status: "cancelled" }, "usr_a"), /已取消/);
-});
-
-test("collaborative unified seating changes the open hint", () => {
-  const collab = {
-    ...base,
-    kind: "collaborative",
-    collaborative: { settlement_mode: "unified" },
-  };
-  assert.match(viewerHint(collab, "usr_a"), /开始服务/);
-  assert.doesNotMatch(viewerHint({ ...collab, collaborative: { settlement_mode: "per_seat" } }, "usr_a"), /开始服务/);
+  assert.equal(viewerHint({ ...base, status: "active" }, "usr_a"), "任务进行中，服务者正在处理，完成后由你确认。");
+  const accepted = { ...base, executor_ids: ["usr_b"] };
+  assert.equal(viewerHint({ ...accepted, status: "active" }, "usr_b"), "任务进行中。完成后点「我已完成」。");
+  assert.equal(viewerHint({ ...base, status: "active" }, "usr_c"), "任务进行中，服务者正在处理，完成后将进入待确认。");
+  assert.equal(viewerHint({ ...base, status: "in_review" }, "usr_a"), "服务者已标记完成，等你确认；也可以取消任务。");
+  assert.equal(viewerHint({ ...accepted, status: "in_review" }, "usr_b"), "你已标记完成，正在等待雇主确认。");
+  assert.equal(viewerHint({ ...base, status: "in_review" }, "usr_c"), "等待雇主确认完成。");
+  assert.equal(viewerHint({ ...base, status: "settled" }, "usr_a"), "任务已完成。");
+  assert.equal(viewerHint({ ...base, status: "cancelled" }, "usr_a"), "任务已取消。");
+  assert.equal(viewerHint({ ...base, status: "unknown" }, "usr_a"), "查看任务信息和参与记录。");
 });
 
 test("status tone and viewer labels are stable", () => {
+  assert.equal(stageTone("open"), "ok");
+  assert.equal(stageTone("active"), "info");
   assert.equal(stageTone("in_review"), "warn");
-  assert.equal(stageTone("disputed"), "bad");
-  assert.equal(stageTone("draft"), "neutral");
+  assert.equal(stageTone("settled"), "ok");
+  assert.equal(stageTone("cancelled"), "neutral");
   assert.equal(viewerLabel("publisher"), "雇主");
+  assert.equal(viewerLabel("executor"), "服务者");
+  assert.equal(viewerLabel("observer"), "围观者");
   assert.equal(viewerLabel("guest"), "未登录");
 });

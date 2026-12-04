@@ -1,61 +1,30 @@
-// Package engine implements the task state machine, simulated escrow, and webhook enqueue.
+// Package engine implements the task state machine and webhook enqueue.
 package engine
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"sync"
 	"time"
 
-	"taskgame/internal/biz"
-	"taskgame/internal/compensation"
 	"taskgame/internal/id"
 	"taskgame/internal/model"
 	"taskgame/internal/search"
 	"taskgame/internal/store"
 	"taskgame/internal/types"
-
-	"github.com/zeromicro/go-zero/core/logx"
 )
 
 const (
 	abilityOnSettle     int64 = 10
 	integrityOnSettle   int64 = 1
 	scoreReasonSettle         = "task_settled"
-	scoreReasonDropout        = "collaborative_dropout"
-	defaultReviewHours        = 72
-	defaultMaxRevisions       = 3
-	maxReviewHours            = 24 * 90
-	maxMoney            int64 = 900_000_000_000_000
 	scoreRecentLimit          = 20
 )
-
-// TimeoutConfig is how long money can sit in each unfinished state.
-// Zero values mean 72 hours, matching the review window.
-type TimeoutConfig struct {
-	OpenTimeout       time.Duration
-	StartTimeout      time.Duration
-	SeatTimeout       time.Duration
-	WinnerSelectHours int
-}
-
-// errAutoDeferred means the 72h hook will not guess an outcome.
-var errAutoDeferred = errors.New("auto-settle deferred")
-
-// errNoDue ends one auto-settle pass when no in_review task is waiting.
-var errNoDue = errors.New("no due review")
 
 // Engine is safe for concurrent use. Mutations run inside store transactions.
 type Engine struct {
 	store       store.Store
 	now         func() time.Time
-	currency    string
-	deferred    sync.Map
-	timeouts    TimeoutConfig
-	arbiters    map[string]struct{}
 	notifier    SignalNotifier
-	comp        *compensation.Coordinator // optional cross-domain saga driver
 	cdc         TaskChangeRecorder        // optional search-index change recorder
 	taskIndex   search.TaskIndex          // optional read-side index for simple listings
 	cursorEpoch CursorEpochSource         // optional per-chat generation for cursor invalidation
@@ -91,33 +60,6 @@ type TaskChangeRecorder interface {
 // Option configures an Engine.
 type Option func(*Engine)
 
-// WithTimeouts sets recruiting, start, seat, and winner-select limits.
-func WithTimeouts(cfg TimeoutConfig) Option {
-	return func(e *Engine) {
-		e.timeouts = cfg
-	}
-}
-
-// WithArbiters sets the user ids allowed to call arbitrate.
-func WithArbiters(ids []string) Option {
-	return func(e *Engine) {
-		e.arbiters = map[string]struct{}{}
-		for _, id := range ids {
-			if id != "" {
-				e.arbiters[id] = struct{}{}
-			}
-		}
-	}
-}
-
-// WithCompensation attaches the cross-domain saga driver. When set (and the
-// user/task domains are physically split), FundTask records the fund hold as
-// a saga so a crash between the balance deduction and the escrow insert can
-// be replayed or compensated by the background reconciler.
-func WithCompensation(c *compensation.Coordinator) Option {
-	return func(e *Engine) { e.comp = c }
-}
-
 // WithTaskChangeRecorder attaches the search-index CDC recorder. When absent,
 // task writes do not touch the index (the legacy path).
 func WithTaskChangeRecorder(r TaskChangeRecorder) Option {
@@ -149,41 +91,16 @@ func (e *Engine) recordTaskDTO(ctx context.Context, t *types.Task) {
 	doc := search.TaskDoc{
 		ID: t.Id, Title: t.Title, Description: t.Description,
 		Keywords: append([]string{}, t.Keywords...),
-		Kind:     t.Kind, Status: t.Status, CreatedAt: t.CreatedAt,
+		Status:   t.Status, CreatedAt: t.CreatedAt,
 	}
 	_ = e.cdc.RecordTask(ctx, doc)
 }
 
-// IsArbiter reports whether userID is configured as an escrow arbiter.
-func (e *Engine) IsArbiter(userID string) bool {
-	if e == nil || userID == "" {
-		return false
-	}
-	_, ok := e.arbiters[userID]
-	return ok
-}
+// IsArbiter is retained for the user DTO. Disputes and arbitration no longer
+// exist, so nobody is an arbiter.
+func (e *Engine) IsArbiter(userID string) bool { return false }
 
-func (e *Engine) openTimeout() time.Duration { return positiveOr(e.timeouts.OpenTimeout, 72*time.Hour) }
-func (e *Engine) startTimeout() time.Duration {
-	return positiveOr(e.timeouts.StartTimeout, 72*time.Hour)
-}
-func (e *Engine) seatTimeout() time.Duration { return positiveOr(e.timeouts.SeatTimeout, 72*time.Hour) }
-
-func (e *Engine) winnerSelectHours() int {
-	if e.timeouts.WinnerSelectHours <= 0 {
-		return defaultReviewHours
-	}
-	return e.timeouts.WinnerSelectHours
-}
-
-func positiveOr(d, fallback time.Duration) time.Duration {
-	if d <= 0 {
-		return fallback
-	}
-	return d
-}
-
-// WithClock overrides the clock. Tests use this to fire the auto-settle hook.
+// WithClock overrides the clock. Tests use this to control time-dependent paths.
 func WithClock(now func() time.Time) Option {
 	return func(e *Engine) {
 		if now != nil {
@@ -192,28 +109,14 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
-// New builds an engine. currency empty means credits.
-func New(st store.Store, currency string, opts ...Option) *Engine {
-	if currency == "" {
-		currency = model.CurrencyCredits
-	}
-	e := &Engine{
-		store:    st,
-		now:      time.Now,
-		currency: currency,
-	}
+// New builds an engine. The legacy currency argument is kept for call-site
+// compatibility but no longer has any effect.
+func New(st store.Store, _ string, opts ...Option) *Engine {
+	e := &Engine{store: st, now: time.Now}
 	for _, opt := range opts {
 		opt(e)
 	}
 	return e
-}
-
-func saveEscrow(ctx context.Context, r store.Repos, acc model.EscrowAccount) error {
-	err := r.Escrow().Update(ctx, acc)
-	if errors.Is(err, store.ErrConflict) {
-		return biz.Conflict("escrow changed concurrently")
-	}
-	return err
 }
 
 func taskPath(id, action string) string {
@@ -289,19 +192,7 @@ func (e *Engine) emit(ctx context.Context, r store.Repos, owners []string, event
 }
 
 func (e *Engine) dto(ctx context.Context, r store.Repos, t model.Task) (*types.Task, error) {
-	var acc *model.EscrowAccount
-	if t.EscrowID != "" {
-		a, err := r.Escrow().GetByTask(ctx, t.ID)
-		if err != nil {
-			return nil, err
-		}
-		acc = &a
-	}
-	subs, err := r.Submissions().ListByTask(ctx, t.ID)
-	if err != nil {
-		return nil, err
-	}
-	out := e.toTask(t, acc, subs)
+	out := e.toTask(t)
 	return &out, nil
 }
 
@@ -338,59 +229,4 @@ func (e *Engine) recordScore(ctx context.Context, r store.Repos, userID, taskID,
 		"reason":          reason,
 		"task_id":         taskID,
 	})
-}
-
-// AutoSettleDue confirms in_review tasks whose review_deadline has passed,
-// then runs recruiting, start, seat, and winner-select timeouts.
-// Competitive tasks with more than one current submission are not paid here:
-// winner_take_all will not guess a winner. A later winner_select_deadline
-// refunds that pool if the publisher still has not chosen.
-func (e *Engine) AutoSettleDue(ctx context.Context) (int, error) {
-	n := 0
-	var skip []string
-	for {
-		var taskID string
-		err := e.store.InTx(ctx, func(ctx context.Context, r store.Repos) error {
-			id, err := r.Tasks().ClaimDueReview(ctx, e.now(), skip)
-			if err != nil {
-				return err
-			}
-			if id == "" {
-				return errNoDue
-			}
-			taskID = id
-			_, err = e.confirm(ctx, r, confirmInput{TaskID: id, Auto: true})
-			return err
-		})
-		switch {
-		case err == nil:
-			n++
-		case errors.Is(err, errNoDue):
-			timed, terr := e.sweepTimeouts(ctx)
-			if terr != nil {
-				return n, terr
-			}
-			return n + timed, nil
-		case errors.Is(err, errAutoDeferred):
-			if taskID != "" {
-				skip = append(skip, taskID)
-			}
-			if _, loaded := e.deferred.LoadOrStore(taskID, true); !loaded {
-				logx.Infof("auto-settle deferred %s: left in review (winner_take_all will not guess a winner)", taskID)
-			}
-		default:
-			logx.Errorf("auto-settle %s: %v", taskID, err)
-			if taskID != "" {
-				skip = append(skip, taskID)
-			}
-		}
-		if len(skip) > 10000 {
-			break
-		}
-	}
-	timed, err := e.sweepTimeouts(ctx)
-	if err != nil {
-		return n, err
-	}
-	return n + timed, nil
 }

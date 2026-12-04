@@ -23,7 +23,8 @@ func loadTask(ctx context.Context, r store.Repos, taskID string) (model.Task, er
 	return t, err
 }
 
-// CreateTask stores a draft. The publisher wallet is created with the configured opening balance.
+// CreateTask stores an open task. Any user may accept it; there is no draft,
+// funding, or assignee policy.
 func (e *Engine) CreateTask(ctx context.Context, userID string, req *types.CreateTaskReq) (*types.Task, error) {
 	return call(e, ctx, userID, http.MethodPost, "/v1/tasks", req.IdempotencyKey, req, func(ctx context.Context, r store.Repos) (*types.Task, error) {
 		if _, err := r.Users().Ensure(ctx, userID, e.now()); err != nil {
@@ -51,8 +52,10 @@ func (e *Engine) GetTask(ctx context.Context, taskID string) (*types.Task, error
 }
 
 // ListTasks filters the marketplace. Cursor is an opaque offset.
-// assignable=me returns tasks the caller can accept right now.
 func (e *Engine) ListTasks(ctx context.Context, userID string, req *types.ListTasksReq) (*types.TaskList, error) {
+	if scope := trim(req.Scope); scope != "" && userID == "" {
+		return nil, biz.Unauthorized("login required for scope")
+	}
 	if req.Limit < 0 || req.Limit > 100 {
 		return nil, biz.Invalid("limit must be between 1 and 100")
 	}
@@ -64,17 +67,9 @@ func (e *Engine) ListTasks(ctx context.Context, userID string, req *types.ListTa
 	if err != nil {
 		return nil, err
 	}
-	switch trim(req.Assignable) {
-	case "", "me":
-	default:
-		return nil, biz.Invalid("assignable must be me")
-	}
-	filter, err := taskFilterFromReq(req)
+	filter, err := taskFilterFromReq(req, userID)
 	if err != nil {
 		return nil, err
-	}
-	if trim(req.Assignable) == "me" {
-		return e.listAssignableWith(ctx, userID, filter, limit, offset)
 	}
 	// When a read-side index is available and the request only uses filters the
 	// index understands, answer from the index in one query instead of
@@ -113,27 +108,52 @@ func (e *Engine) ListTasks(ctx context.Context, userID string, req *types.ListTa
 // taskFilterFromReq validates the search parameters carried by a list request
 // and maps them onto a store filter. Distance filtering requires both a center
 // coordinate and a positive radius.
-func taskFilterFromReq(req *types.ListTasksReq) (model.TaskFilter, error) {
+func taskFilterFromReq(req *types.ListTasksReq, userID string) (model.TaskFilter, error) {
 	f := model.TaskFilter{
 		Q:                   trim(req.Q),
 		Status:              trim(req.Status),
-		Kind:                trim(req.Kind),
 		Keyword:             trim(req.Keyword),
 		Urgency:             trim(req.Urgency),
 		Recurrence:          trim(req.Recurrence),
+		Employment:          trim(req.Employment),
 		ExecutorRequirement: trim(req.ExecutorRequirement),
-		MinAmount:           req.MinAmount,
-		MaxAmount:           req.MaxAmount,
 		Sort:                trim(req.Sort),
 		Latitude:            req.Latitude,
 		Longitude:           req.Longitude,
 		RadiusKm:            req.RadiusKm,
 	}
-	if f.MinAmount < 0 || f.MaxAmount < 0 || (f.MaxAmount > 0 && f.MinAmount > f.MaxAmount) {
-		return model.TaskFilter{}, biz.Invalid("invalid amount range")
+	// Scope narrows the listing to a relationship with the signed-in user and
+	// is consumed here so it never leaks into another filter.
+	switch trim(req.Scope) {
+	case "":
+		// Public market: no relationship filter.
+	case "published":
+		f.PublisherID = userID
+	case "available":
+		// Server forces open, ignoring any status supplied by the caller.
+		// The publisher cannot accept their own task, so hide those too.
+		f.Status = model.StatusOpen
+		f.ExcludePublisherID = userID
+		f.ExcludeExecutorID = userID
+	case "applied":
+		f.ExecutorID = userID
+		f.Status = ""
+		f.Statuses = []string{model.StatusOpen, model.StatusActive, model.StatusInReview}
+		if requested := trim(req.Status); requested != "" {
+			switch requested {
+			case model.StatusOpen, model.StatusActive, model.StatusInReview:
+				f.Statuses = []string{requested}
+			default:
+				// Out-of-progress status is not an error here: an unmatched
+				// status yields an empty page instead.
+				f.Statuses = []string{"__none__"}
+			}
+		}
+	default:
+		return model.TaskFilter{}, biz.Invalid("unknown scope")
 	}
 	switch f.Sort {
-	case "", "recent", "amount_asc", "amount_desc", "deadline_asc", "distance_asc":
+	case "", "recent", "deadline_asc", "distance_asc":
 	default:
 		return model.TaskFilter{}, biz.Invalid("unknown sort")
 	}
@@ -149,75 +169,4 @@ func taskFilterFromReq(req *types.ListTasksReq) (model.TaskFilter, error) {
 		}
 	}
 	return f, nil
-}
-
-func (e *Engine) listAssignableWith(ctx context.Context, userID string, base model.TaskFilter, limit, offset int) (*types.TaskList, error) {
-	ability, err := e.abilityOf(ctx, e.store, userID)
-	if err != nil {
-		return nil, err
-	}
-	invites, err := e.store.Invites().ListByUser(ctx, userID, "")
-	if err != nil {
-		return nil, err
-	}
-	byTask := map[string]model.Invite{}
-	for _, inv := range invites {
-		byTask[inv.TaskID] = inv
-	}
-	// Search filters run in SQL; canAcceptNow is the remaining per-user check.
-	f := base
-	f.Status = ""
-	f.Statuses = []string{model.StatusOpen, model.StatusActive}
-	f.Limit = 100
-	var hits []model.Task
-	var rawAt []int
-	raw := 0
-	for {
-		f.Offset = raw
-		rows, err := e.store.Tasks().List(ctx, f)
-		if err != nil {
-			return nil, err
-		}
-		if len(rows) == 0 {
-			break
-		}
-		for i, row := range rows {
-			if base.Status != "" && row.Status != base.Status {
-				continue
-			}
-			if !e.canAcceptNow(ctx, row, userID, ability, byTask) {
-				continue
-			}
-			hits = append(hits, row)
-			rawAt = append(rawAt, raw+i)
-		}
-		raw += len(rows)
-		if len(rows) < 100 {
-			break
-		}
-	}
-	total := int64(len(hits))
-	// Slice the page that starts at the requested offset.
-	start := 0
-	for start < len(hits) && rawAt[start] < offset {
-		start++
-	}
-	end := start + limit
-	if end > len(hits) {
-		end = len(hits)
-	}
-	page := hits[start:end]
-	var next *string
-	if end < len(hits) {
-		next = encodeCursor(rawAt[end])
-	}
-	items := make([]types.Task, 0, len(page))
-	for _, t := range page {
-		dto, err := e.dto(ctx, e.store, t)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, *dto)
-	}
-	return &types.TaskList{Items: items, Total: total, NextCursor: next}, nil
 }

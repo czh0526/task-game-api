@@ -116,7 +116,7 @@ func isPublicRead(r *http.Request) bool {
 	const tasksPrefix = "/v1/tasks/"
 	if strings.HasPrefix(path, tasksPrefix) {
 		// Only a single segment after /v1/tasks/ is the detail route; deeper
-		// paths (e.g. /v1/tasks/{id}/invites) are not public.
+		// paths (e.g. /v1/tasks/{id}/accept) are not public.
 		rest := strings.TrimPrefix(path, tasksPrefix)
 		return rest != "" && !strings.Contains(rest, "/")
 	}

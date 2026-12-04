@@ -24,6 +24,11 @@ describe("OpenAPI parity", () => {
 
   it("covers every operationId and no extra protocol method", () => {
     const ids = [...yaml.matchAll(/operationId:\s*([A-Za-z0-9_]+)/g)].map((match) => match[1]);
+    assert.equal(ids.length, 53);
+    assert.ok(ids.includes("awardTask"), "awardTask operationId must be published");
+    for (const name of ["listNotifications", "getNotificationUnreadCount", "markNotificationsRead"]) {
+      assert.ok(ids.includes(name), `${name} operationId must be published`);
+    }
     assert.deepEqual([...ids].sort(), [...protocolOperations].sort());
     const client = new TaskGameClient({ baseUrl: "http://127.0.0.1:8891", auth: apiKey("k") });
     for (const name of protocolOperations) {
@@ -49,11 +54,12 @@ describe("OpenAPI parity", () => {
       "/friends/requests",
       "/friends/{userId}",
       "/friends/{userId}/group",
-      "/invites/{inviteId}/decline",
       "/login",
       "/me",
       "/me/avatar",
-      "/me/invites",
+      "/me/notifications",
+      "/me/notifications/read",
+      "/me/notifications/unread-count",
       "/me/profile",
       "/me/resume",
       "/me/resume-photos",
@@ -69,19 +75,10 @@ describe("OpenAPI parity", () => {
       "/tasks",
       "/tasks/{taskId}",
       "/tasks/{taskId}/accept",
-      "/tasks/{taskId}/arbitrate",
-      "/tasks/{taskId}/assignees",
+      "/tasks/{taskId}/award",
       "/tasks/{taskId}/cancel",
+      "/tasks/{taskId}/complete",
       "/tasks/{taskId}/confirm",
-      "/tasks/{taskId}/dispute",
-      "/tasks/{taskId}/dropout",
-      "/tasks/{taskId}/fund",
-      "/tasks/{taskId}/invites",
-      "/tasks/{taskId}/resolve",
-      "/tasks/{taskId}/revise",
-      "/tasks/{taskId}/seats/{roleId}/remove",
-      "/tasks/{taskId}/start",
-      "/tasks/{taskId}/submit",
       "/users/{userId}/avatar",
       "/users/{userId}/profile",
       "/users/{userId}/resume-photos/{photoId}",
@@ -94,13 +91,10 @@ describe("OpenAPI parity", () => {
     assert.match(yaml, /Idempotency-Key/);
     assert.match(yaml, /bearerFormat:\s*JWT/);
     assert.match(yaml, /version:\s*0\.1\.0/);
-    assert.match(yaml, /share_bps is the template total on create/);
-    assert.match(yaml, /quantity N materializes/);
-    assert.match(yaml, /settlement_mode/);
-    assert.match(yaml, /per_seat \| unified/);
     assert.equal(PROTOCOL_VERSION, "0.1.0");
     assert.match(yaml, /HMAC-SHA256\(raw_body, secret\)/);
     assert.match(yaml, /chat\.created/);
+    assert.match(yaml, /task\.awarded/);
     assert.match(yaml, /one 1:1 thread per pair/);
   });
 });

@@ -6,7 +6,6 @@ import {
   FailedPreconditionError,
   ForbiddenError,
   IdempotencyConflictError,
-  InsufficientCreditsError,
   InvalidArgumentError,
   NotFoundError,
   TaskGameClient,
@@ -18,7 +17,6 @@ import {
   createIdempotencyKey,
   isIdempotencyConflict,
   isTaskGameError,
-  submissionIdsFromConfirmError,
 } from "../dist/index.js";
 
 interface Captured {
@@ -45,22 +43,21 @@ function captureFetch(status: number, body: unknown, calls: Captured[]) {
 }
 
 const taskCreate = {
-  kind: "exclusive" as const,
   title: "Translate release notes",
   description: "Translate the v0.1 notes from Chinese to English.",
-  payment: { mode: "one_shot" as const, amount: 500 },
-  acceptance: {
-    deadline: "2026-12-01T00:00:00Z",
-    quality: "Meets the written acceptance bar",
-    review_hours: 72,
+  keywords: ["translation", "release-notes"],
+  attributes: {
+    urgency: "within_week" as const,
+    recurrence: "one_time" as const,
+    employment: "part_time" as const,
+    executor_requirements: ["human"],
   },
-  assignee_policy: { type: "open" as const },
 };
 
 const task = {
   ...taskCreate,
   id: "tsk_1",
-  status: "draft" as const,
+  status: "open" as const,
   publisher_id: "usr_publisher",
   executor_ids: [] as string[],
   created_at: "2026-11-06T00:00:00.000000000Z",
@@ -221,7 +218,7 @@ describe("TaskGameClient URLs and auth", () => {
 });
 
 describe("protocol calls", () => {
-  it("creates, replays, and follows the exclusive mutating calls", async () => {
+  it("creates, replays, and follows the core mutating calls", async () => {
     const calls: Captured[] = [];
     const client = new TaskGameClient({
       baseUrl: "http://127.0.0.1:8891",
@@ -235,11 +232,11 @@ describe("protocol calls", () => {
     const idem = createIdempotencyKey("example-excl");
     await client.createTask(taskCreate, { idempotencyKey: idem });
     await client.createTask(taskCreate, { idempotencyKey: idem });
-    await client.fundTask("tsk_1", { idempotencyKey: `fund-${idem}` });
-    await client.acceptTask("tsk_1", {});
-    await client.submitTask("tsk_1", { payload: { body: "translated" }, note: "done" });
-    await client.confirmTask("tsk_1", {});
-    await client.listTasks({ status: "open", kind: "exclusive", limit: 20, cursor: "c 1" }, { idempotencyKey: "list-1" });
+    await client.acceptTask("tsk_1", { idempotencyKey: `accept-${idem}` });
+    await client.completeTask("tsk_1", { idempotencyKey: `complete-${idem}` });
+    await client.confirmTask("tsk_1", { idempotencyKey: `confirm-${idem}` });
+    await client.cancelTask("tsk_1", { idempotencyKey: `cancel-${idem}` });
+    await client.listTasks({ status: "open", limit: 20, cursor: "c 1" }, { idempotencyKey: "list-1" });
 
     assert.equal(calls[0]?.method, "POST");
     assert.equal(calls[0]?.url, "http://127.0.0.1:8891/v1/tasks");
@@ -248,20 +245,52 @@ describe("protocol calls", () => {
     assert.deepEqual(JSON.parse(calls[0]?.body ?? ""), taskCreate);
     assert.equal(calls[1]?.headers["Idempotency-Key"], idem);
     assert.equal(calls[1]?.body, calls[0]?.body);
-    assert.equal(calls[2]?.url, "http://127.0.0.1:8891/v1/tasks/tsk_1/fund");
-    assert.equal(calls[2]?.body, undefined);
-    assert.equal(calls[2]?.headers["Idempotency-Key"], `fund-${idem}`);
-    assert.equal(calls[3]?.body, "{}");
-    assert.deepEqual(JSON.parse(calls[4]?.body ?? ""), { payload: { body: "translated" }, note: "done" });
-    assert.equal(calls[5]?.body, "{}");
+
+    const lifecycle = [
+      ["accept", `accept-${idem}`],
+      ["complete", `complete-${idem}`],
+      ["confirm", `confirm-${idem}`],
+      ["cancel", `cancel-${idem}`],
+    ] as const;
+    for (const [index, [action, key]] of lifecycle.entries()) {
+      const call = calls[index + 2];
+      assert.equal(call?.method, "POST");
+      assert.equal(call?.url, `http://127.0.0.1:8891/v1/tasks/tsk_1/${action}`);
+      assert.equal(call?.body, undefined);
+      assert.equal(call?.headers["Content-Type"], undefined);
+      assert.equal(call?.headers["Idempotency-Key"], key);
+    }
+
     const listUrl = new URL(calls[6]?.url ?? "");
     assert.equal(listUrl.pathname, "/v1/tasks");
     assert.equal(listUrl.searchParams.get("status"), "open");
-    assert.equal(listUrl.searchParams.get("kind"), "exclusive");
     assert.equal(listUrl.searchParams.get("limit"), "20");
     assert.equal(listUrl.searchParams.get("cursor"), "c 1");
     assert.equal(calls[6]?.headers["Idempotency-Key"], "list-1");
     assert.equal(calls[6]?.method, "GET");
+  });
+
+  it("posts awardTask with the selected userId, headers and an idempotency key", async () => {
+    const calls: Captured[] = [];
+    const client = new TaskGameClient({
+      baseUrl: "http://127.0.0.1:8891",
+      auth: apiKey("dev-publisher-key"),
+      fetch: captureFetch(
+        200,
+        { ...task, status: "active", executor_ids: ["usr_executor"] },
+        calls,
+      ),
+    });
+    const got = await client.awardTask("tsk/1", "usr_executor", { idempotencyKey: "award-1" });
+    assert.equal(got.status, "active");
+    assert.deepEqual(got.executor_ids, ["usr_executor"]);
+    assert.equal(calls[0]?.method, "POST");
+    assert.equal(calls[0]?.url, "http://127.0.0.1:8891/v1/tasks/tsk%2F1/award");
+    assert.equal(calls[0]?.headers["X-Api-Key"], "dev-publisher-key");
+    assert.equal(calls[0]?.headers.Authorization, undefined);
+    assert.equal(calls[0]?.headers["Content-Type"], "application/json");
+    assert.equal(calls[0]?.headers["Idempotency-Key"], "award-1");
+    assert.deepEqual(JSON.parse(calls[0]?.body ?? ""), { userId: "usr_executor" });
   });
 
   it("sends every listTasks search parameter including q and distance", async () => {
@@ -272,12 +301,12 @@ describe("protocol calls", () => {
     });
     await client.listTasks({
       q: "website design",
+      scope: "published",
       keyword: "design",
       urgency: "within_3_days",
       recurrence: "weekly",
+      employment: "hourly",
       executor_requirement: "human",
-      min_amount: 100,
-      max_amount: 900,
       latitude: 39.9042,
       longitude: 116.4074,
       radius_km: 50,
@@ -287,12 +316,12 @@ describe("protocol calls", () => {
 
     const params = new URL(calls[0]?.url ?? "").searchParams;
     assert.equal(params.get("q"), "website design");
+    assert.equal(params.get("scope"), "published");
     assert.equal(params.get("keyword"), "design");
     assert.equal(params.get("urgency"), "within_3_days");
     assert.equal(params.get("recurrence"), "weekly");
+    assert.equal(params.get("employment"), "hourly");
     assert.equal(params.get("executor_requirement"), "human");
-    assert.equal(params.get("min_amount"), "100");
-    assert.equal(params.get("max_amount"), "900");
     assert.equal(params.get("latitude"), "39.9042");
     assert.equal(params.get("longitude"), "116.4074");
     assert.equal(params.get("radius_km"), "50");
@@ -300,7 +329,37 @@ describe("protocol calls", () => {
     assert.equal(params.get("limit"), "30");
   });
 
-  it("sends submission_id, dispute reason, dropout, webhook, chat, and message", async () => {
+  it("serializes the available scope on listTasks", async () => {
+    const calls: Captured[] = [];
+    const client = new TaskGameClient({
+      baseUrl: "http://127.0.0.1:8891",
+      fetch: captureFetch(200, { items: [], total: 0 }, calls),
+    });
+    await client.listTasks({ scope: "available" });
+
+    const url = new URL(calls[0]?.url ?? "");
+    assert.equal(url.pathname, "/v1/tasks");
+    assert.equal(url.searchParams.get("scope"), "available");
+  });
+
+  it("completes an active task with no request body", async () => {
+    const calls: Captured[] = [];
+    const client = new TaskGameClient({
+      baseUrl: "http://127.0.0.1:8891",
+      auth: apiKey("dev-publisher-key"),
+      fetch: captureFetch(200, { ...task, status: "in_review" }, calls),
+    });
+    const got = await client.completeTask("tsk/1", { idempotencyKey: "complete-1" });
+    assert.equal(got.status, "in_review");
+    assert.equal(calls[0]?.method, "POST");
+    assert.equal(calls[0]?.url, "http://127.0.0.1:8891/v1/tasks/tsk%2F1/complete");
+    assert.equal(calls[0]?.body, undefined);
+    assert.equal(calls[0]?.headers["Content-Type"], undefined);
+    assert.equal(calls[0]?.headers["Idempotency-Key"], "complete-1");
+    assert.equal(calls[0]?.headers["X-Api-Key"], "dev-publisher-key");
+  });
+
+  it("sends webhook, chat, and message", async () => {
     const calls: Captured[] = [];
     const client = new TaskGameClient({
       baseUrl: "http://127.0.0.1:8891/v1",
@@ -325,10 +384,6 @@ describe("protocol calls", () => {
         );
       },
     });
-    await client.confirmTask("tsk_1", { submission_id: "sub_winner" });
-    await client.disputeTask("tsk_1", { reason: "quality" });
-    await client.dropoutTask("tsk_1");
-    await client.acceptTask("tsk_1", { role_id: "design" });
     await client.createWebhook({
       url: "https://example.com/hooks",
       secret: "webhook-secret-16",
@@ -337,15 +392,10 @@ describe("protocol calls", () => {
     await client.createChat({ member_ids: ["usr_executor"] });
     await client.postMessage("cht_1", { type: "text", text: "hello" });
 
-    assert.deepEqual(JSON.parse(calls[0]?.body ?? ""), { submission_id: "sub_winner" });
-    assert.deepEqual(JSON.parse(calls[1]?.body ?? ""), { reason: "quality" });
-    assert.equal(calls[2]?.url, "http://127.0.0.1:8891/v1/tasks/tsk_1/dropout");
-    assert.equal(calls[2]?.body, "{}");
-    assert.deepEqual(JSON.parse(calls[3]?.body ?? ""), { role_id: "design" });
-    assert.equal(calls[4]?.url, "http://127.0.0.1:8891/v1/webhooks");
-    assert.equal(calls[5]?.url, "http://127.0.0.1:8891/v1/chats");
-    assert.deepEqual(JSON.parse(calls[5]?.body ?? ""), { member_ids: ["usr_executor"] });
-    assert.equal(calls[6]?.url, "http://127.0.0.1:8891/v1/chats/cht_1/messages");
+    assert.equal(calls[0]?.url, "http://127.0.0.1:8891/v1/webhooks");
+    assert.equal(calls[1]?.url, "http://127.0.0.1:8891/v1/chats");
+    assert.deepEqual(JSON.parse(calls[1]?.body ?? ""), { member_ids: ["usr_executor"] });
+    assert.equal(calls[2]?.url, "http://127.0.0.1:8891/v1/chats/cht_1/messages");
   });
 
   it("posts a sticker message with emoji in text", async () => {
@@ -401,6 +451,76 @@ describe("protocol calls", () => {
     assert.throws(() => client.listTasks({ limit: 0 }), TypeError);
     assert.throws(() => client.getTask(""), TypeError);
   });
+
+  it("sends the three notification-center calls with their URLs, queries and bodies", async () => {
+    const calls: Captured[] = [];
+    const client = new TaskGameClient({
+      baseUrl: "http://127.0.0.1:8891",
+      auth: apiKey("dev-publisher-key"),
+      fetch: (url, init) => {
+        calls.push({ url, method: init.method, headers: init.headers, body: init.body });
+        if (url.includes("/unread-count")) return Promise.resolve(jsonResponse(200, { unread_count: 3 }));
+        if (init.method === "POST") return Promise.resolve(jsonResponse(200, { read_count: 2 }));
+        return Promise.resolve(
+          jsonResponse(200, {
+            items: [
+              {
+                id: "ntf_1",
+                user_id: "usr_publisher",
+                type: "task.applied",
+                task_id: "tsk_1",
+                actor_user_id: "usr_a",
+                created_at: "2026-12-02T00:00:00.000000000Z",
+              },
+            ],
+            next_cursor: "2026-12-02T00:00:00.000000000Z|ntf_1",
+          }),
+        );
+      },
+    });
+
+    // GET /v1/me/notifications with every query parameter, URL-encoded.
+    const page = await client.listNotifications({
+      limit: 10,
+      cursor: "2026-12-01T00:00:00.000000000Z|ntf_0",
+      task_id: "tsk 1",
+    });
+    assert.equal(page.items[0]?.type, "task.applied");
+    assert.equal(page.next_cursor, "2026-12-02T00:00:00.000000000Z|ntf_1");
+    const listUrl = new URL(calls[0]?.url ?? "");
+    assert.equal(listUrl.pathname, "/v1/me/notifications");
+    assert.equal(listUrl.searchParams.get("limit"), "10");
+    assert.equal(listUrl.searchParams.get("cursor"), "2026-12-01T00:00:00.000000000Z|ntf_0");
+    assert.equal(listUrl.searchParams.get("task_id"), "tsk 1");
+    assert.equal(calls[0]?.method, "GET");
+    assert.equal(calls[0]?.body, undefined);
+    assert.equal(calls[0]?.headers["X-Api-Key"], "dev-publisher-key");
+    assert.equal(calls[0]?.headers.Authorization, undefined);
+    assert.equal(calls[0]?.headers["Idempotency-Key"], undefined);
+    await assert.rejects(() => client.listNotifications(undefined, { idempotencyKey: "no" }), TypeError);
+    assert.throws(() => client.listNotifications({ limit: 101 }), TypeError);
+
+    // GET /v1/me/notifications/unread-count.
+    const count = await client.getNotificationUnreadCount();
+    assert.equal(count.unread_count, 3);
+    assert.equal(calls[1]?.url, "http://127.0.0.1:8891/v1/me/notifications/unread-count");
+    assert.equal(calls[1]?.method, "GET");
+    assert.equal(calls[1]?.headers["X-Api-Key"], "dev-publisher-key");
+    await assert.rejects(() => client.getNotificationUnreadCount({ idempotencyKey: "no" }), TypeError);
+
+    // POST /v1/me/notifications/read by ids, then by all, with a key only on
+    // the first call.
+    const marked = await client.markNotificationsRead({ ids: ["ntf_1"] }, { idempotencyKey: "read-1" });
+    assert.equal(marked.read_count, 2);
+    assert.equal(calls[2]?.method, "POST");
+    assert.equal(calls[2]?.url, "http://127.0.0.1:8891/v1/me/notifications/read");
+    assert.equal(calls[2]?.headers["Idempotency-Key"], "read-1");
+    assert.equal(calls[2]?.headers["Content-Type"], "application/json");
+    assert.deepEqual(JSON.parse(calls[2]?.body ?? ""), { ids: ["ntf_1"] });
+    await client.markNotificationsRead({ all: true });
+    assert.deepEqual(JSON.parse(calls[3]?.body ?? ""), { all: true });
+    assert.equal(calls[3]?.headers["Idempotency-Key"], undefined);
+  });
 });
 
 describe("typed errors", () => {
@@ -411,7 +531,6 @@ describe("typed errors", () => {
     { status: 404, code: "not_found", ctor: NotFoundError },
     { status: 409, code: "conflict", ctor: ConflictError },
     { status: 409, code: "failed_precondition", ctor: FailedPreconditionError },
-    { status: 409, code: "insufficient_credits", ctor: InsufficientCreditsError },
     { status: 409, code: "idempotency_conflict", ctor: IdempotencyConflictError },
     { status: 503, code: "unavailable", ctor: UnavailableError },
   ];
@@ -426,7 +545,7 @@ describe("typed errors", () => {
             jsonResponse(item.status, { code: item.code, message: `${item.code} happened` }),
           ),
       });
-      await assert.rejects(() => client.fundTask("tsk_1"), (error: unknown) => {
+      await assert.rejects(() => client.completeTask("tsk_1"), (error: unknown) => {
         assert.ok(error instanceof item.ctor);
         assert.ok(isTaskGameError(error));
         assert.equal(error.status, item.status);
@@ -451,25 +570,6 @@ describe("typed errors", () => {
       assert.equal(error.status, 502);
       return true;
     });
-  });
-
-  it("starts a unified task and confirms one per-seat role", async () => {
-    const calls: Captured[] = [];
-    const client = new TaskGameClient({
-      baseUrl: "http://127.0.0.1:8891",
-      apiKey: "dev-publisher-key",
-      fetch: (url, init) => {
-        calls.push({ url, method: init.method, headers: init.headers, body: init.body });
-        return Promise.resolve(jsonResponse(200, { ...task, status: "active" }));
-      },
-    });
-    await client.startTask("tsk_1", { idempotencyKey: "start-1" });
-    await client.confirmTask("tsk_1", { role_id: "design" });
-    assert.equal(calls[0]?.method, "POST");
-    assert.equal(calls[0]?.url, "http://127.0.0.1:8891/v1/tasks/tsk_1/start");
-    assert.equal(calls[0]?.body, undefined);
-    assert.equal(calls[0]?.headers["Idempotency-Key"], "start-1");
-    assert.deepEqual(JSON.parse(calls[1]?.body ?? ""), { role_id: "design" });
   });
 
   it("sends a friend request and ungroups with a null group id", async () => {
@@ -530,18 +630,5 @@ describe("typed errors", () => {
     await client.markChatRead("cht_1");
     assert.equal(calls[0]?.body, "{}");
     assert.equal(calls[0]?.headers["Idempotency-Key"], undefined);
-  });
-
-  it("reads competitive submission ids from the confirm 400", () => {
-    const error = new InvalidArgumentError(
-      400,
-      "invalid_argument",
-      "submission_id is required when multiple submissions exist: sub_loser, sub_winner",
-      {},
-    );
-    assert.deepEqual(submissionIdsFromConfirmError(error), ["sub_loser", "sub_winner"]);
-    const other = new InvalidArgumentError(400, "invalid_argument", "submission_id does not match a submission on this task", {});
-    assert.equal(submissionIdsFromConfirmError(other), undefined);
-    assert.equal(submissionIdsFromConfirmError(new Error("nope")), undefined);
   });
 });

@@ -10,24 +10,24 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
-type DisputeTaskLogic struct {
+type AwardTaskLogic struct {
 	logx.Logger
 	ctx    context.Context
 	svcCtx *svc.ServiceContext
 }
 
-func NewDisputeTaskLogic(ctx context.Context, svcCtx *svc.ServiceContext) *DisputeTaskLogic {
-	return &DisputeTaskLogic{
+func NewAwardTaskLogic(ctx context.Context, svcCtx *svc.ServiceContext) *AwardTaskLogic {
+	return &AwardTaskLogic{
 		Logger: logx.WithContext(ctx),
 		ctx:    ctx,
 		svcCtx: svcCtx,
 	}
 }
 
-func (l *DisputeTaskLogic) DisputeTask(req *types.DisputeTaskReq) (*types.Task, error) {
+func (l *AwardTaskLogic) AwardTask(req *types.AwardTaskReq) (*types.Task, error) {
 	userID, err := auth.Require(l.ctx)
 	if err != nil {
 		return nil, err
 	}
-	return l.svcCtx.Engine.DisputeTask(l.ctx, userID, req)
+	return l.svcCtx.Engine.AwardTask(l.ctx, userID, req)
 }

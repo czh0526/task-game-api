@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import type { ListTasksQuery, Task, TaskKind, TaskStatus } from "taskgame-client";
+import type { ListTasksQuery, Task, TaskEmployment, TaskStatus } from "taskgame-client";
 import { isSignedIn } from "../client";
 import { useApp } from "../context";
-import { KIND_LABEL, PAYMENT_MODE_LABEL, STATUS_LABEL, formatCredits, formatError, isAbort } from "../format";
+import { EMPLOYMENT_LABEL, STATUS_LABEL, formatError, isAbort } from "../format";
 import { href, useRoute } from "../route";
-import { ErrorNote, KindPill, Screen, StatusPill } from "../ui";
+import { ErrorNote, Screen, StatusPill } from "../ui";
 
-const STATUSES: TaskStatus[] = ["draft", "open", "active", "in_review", "disputed", "settled", "cancelled"];
-const KINDS: TaskKind[] = ["exclusive", "competitive", "collaborative"];
+const STATUSES: TaskStatus[] = ["open", "active", "in_review", "settled", "cancelled"];
 
 type Tab = "all" | "published" | "open" | "mine";
 
-function listQuery(status: "" | TaskStatus, kind: "" | TaskKind, tab: Tab, cursor?: string): ListTasksQuery {
+function listQuery(
+  status: "" | TaskStatus,
+  employment: "" | TaskEmployment,
+  cursor?: string,
+): ListTasksQuery {
   const query: ListTasksQuery = { limit: 50 };
   if (cursor) query.cursor = cursor;
   if (status) query.status = status;
-  if (kind) query.kind = kind;
-  if (tab === "open") query.assignable = "me";
+  if (employment) query.employment = employment;
   return query;
 }
 
@@ -24,11 +26,11 @@ export function TaskList() {
   const { client, clientError, settings } = useApp();
   const signedIn = isSignedIn(settings);
   const route = useRoute();
-  const routeKind = route.name === "tasks" ? route.kind ?? "" : "";
+  const routeEmployment = route.name === "tasks" ? route.employment ?? "" : "";
   const [items, setItems] = useState<Task[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<"" | TaskStatus>("");
-  const [kind, setKind] = useState<"" | TaskKind>(routeKind);
+  const [employment, setEmployment] = useState<"" | TaskEmployment>(routeEmployment);
   const [tab, setTab] = useState<Tab>("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,8 +38,8 @@ export function TaskList() {
   const requestSeq = useRef(0);
 
   useEffect(() => {
-    setKind(routeKind);
-  }, [routeKind]);
+    setEmployment(routeEmployment);
+  }, [routeEmployment]);
 
   useEffect(() => {
     if (!client) return;
@@ -46,7 +48,7 @@ export function TaskList() {
     setLoading(true);
     setError(null);
     client
-      .listTasks(listQuery(status, kind, tab), { signal: ac.signal })
+      .listTasks(listQuery(status, employment), { signal: ac.signal })
       .then((page) => {
         if (ac.signal.aborted || seq !== requestSeq.current) return;
         setItems(page.items);
@@ -60,7 +62,7 @@ export function TaskList() {
         if (!ac.signal.aborted && seq === requestSeq.current) setLoading(false);
       });
     return () => ac.abort();
-  }, [client, status, kind, tab, reloadToken]);
+  }, [client, status, employment, tab, reloadToken]);
 
   async function loadMore() {
     if (!client || !nextCursor) return;
@@ -69,7 +71,7 @@ export function TaskList() {
     setLoading(true);
     setError(null);
     try {
-      const page = await client.listTasks(listQuery(status, kind, tab, cursor));
+      const page = await client.listTasks(listQuery(status, employment, cursor));
       if (seq !== requestSeq.current) return;
       setItems((prev) => [...prev, ...page.items]);
       setNextCursor(page.next_cursor || null);
@@ -88,8 +90,8 @@ export function TaskList() {
       title="需求列表"
       lede={
         signedIn
-          ? "「可接任务」向服务端要 assignable=me。其他页签仍加载市场，再按雇主和参与关系在本地过滤。状态和类型会传给 listTasks。"
-          : "公开浏览家政需求；状态和类型筛选会传给 listTasks。登录后可查看可接的单、我发布的和我参与的。"
+          ? "页签按雇主和参与关系在本地过滤；状态和用工筛选会传给 listTasks。"
+          : "公开浏览家政需求；状态和用工筛选会传给 listTasks。登录后可查看我发布的和我参与的。"
       }
     >
       <ErrorNote message={client ? error : clientError} />
@@ -127,18 +129,18 @@ export function TaskList() {
           </select>
         </label>
         <label className="inline">
-          类型
+          用工
           <select
-            value={kind}
+            value={employment}
             onChange={(event) => {
               const value = event.target.value;
-              setKind(KINDS.find((item) => item === value) ?? "");
+              setEmployment(value in EMPLOYMENT_LABEL ? (value as TaskEmployment) : "");
             }}
           >
             <option value="">全部</option>
-            {KINDS.map((item) => (
-              <option key={item} value={item}>
-                {KIND_LABEL[item]} {item}
+            {Object.entries(EMPLOYMENT_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
           </select>
@@ -155,14 +157,11 @@ export function TaskList() {
             <a href={href.task(task.id)}>
               <div className="task-top">
                 <StatusPill status={task.status} />
-                <KindPill kind={task.kind} />
                 <span className="relation">{relationLabel(task, settings.userId)}</span>
               </div>
               <h2>{task.title}</h2>
               <p className="meta">
-                <span>{formatCredits(task.payment.amount)}</span>
-                <span>{PAYMENT_MODE_LABEL[task.payment.mode] ?? task.payment.mode}</span>
-                <span className="en">{task.payment.mode}</span>
+                <span>{STATUS_LABEL[task.status]}</span>
                 <code className="mono">{task.id}</code>
               </p>
             </a>
@@ -182,31 +181,16 @@ export function TaskList() {
 }
 
 function matchesTab(task: Task, tab: Tab, userId: string): boolean {
-  if (tab === "all" || tab === "open") return true;
+  if (tab === "all") return true;
   if (tab === "published") return task.publisher_id === userId;
-  if (tab === "mine") {
-    if ((task.executor_ids ?? []).includes(userId)) return true;
-    return (task.collaborative?.roles ?? []).some((role) => role.assignee_user_id === userId);
-  }
+  if (tab === "mine") return (task.executor_ids ?? []).includes(userId);
   if (task.publisher_id === userId) return false;
   if ((task.executor_ids ?? []).includes(userId)) return false;
-  if (task.kind === "collaborative") {
-    return (
-      (task.status === "open" || task.status === "active") &&
-      (task.collaborative?.roles ?? []).some((role) => (role.status ?? "open") === "open")
-    );
-  }
-  if (task.kind === "competitive") {
-    const slots = task.competitive?.slots ?? 0;
-    const taken = task.executor_ids?.length ?? 0;
-    return (task.status === "open" || task.status === "active") && taken < slots;
-  }
   return task.status === "open";
 }
 
 function relationLabel(task: Task, userId: string): string {
   if (task.publisher_id === userId) return "我发布";
   if ((task.executor_ids ?? []).includes(userId)) return "我参与";
-  if ((task.collaborative?.roles ?? []).some((role) => role.assignee_user_id === userId)) return "我参与";
   return "";
 }

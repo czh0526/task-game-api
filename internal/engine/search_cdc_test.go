@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"taskgame/internal/model"
 	"taskgame/internal/search"
 	"taskgame/internal/types"
 )
@@ -38,18 +39,24 @@ func TestTaskWriteRecordsCDC(t *testing.T) {
 		t.Fatal("recorded doc has no created_at")
 	}
 
-	// A state transition (fund) records another upsert with the new status.
-	_, err = e.FundTask(ctx, "usr_publisher", &types.FundTaskReq{
-		TaskId: task.Id, IdempotencyKey: "fund-1",
-	})
+	// Acceptance is still a write (it appends a candidate) and records another
+	// upsert, but the task stays open until the publisher awards it.
+	_, err = e.AcceptTask(ctx, "usr_executor", &types.AcceptTaskReq{TaskId: task.Id})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(sink.docs) != 2 {
-		t.Fatalf("recorded docs after fund: %d, want 2", len(sink.docs))
+		t.Fatalf("recorded docs after accept: %d, want 2", len(sink.docs))
 	}
-	if sink.docs[1].Status != "open" {
-		t.Fatalf("fund doc status: %q, want open", sink.docs[1].Status)
+	if sink.docs[1].Status != model.StatusOpen {
+		t.Fatalf("accept doc status: %q, want open", sink.docs[1].Status)
+	}
+	// Awarding transitions the task to active and records a third upsert.
+	if _, err := e.AwardTask(ctx, "usr_publisher", &types.AwardTaskReq{TaskId: task.Id, UserId: "usr_executor"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.docs) != 3 || sink.docs[2].Status != model.StatusActive {
+		t.Fatalf("award docs: %+v", sink.docs)
 	}
 }
 

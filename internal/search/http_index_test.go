@@ -93,7 +93,7 @@ func TestHTTPTaskIndexCRUD(t *testing.T) {
 	}
 	doc := TaskDoc{
 		ID: "tsk_1", Title: "Move piano", Description: "second floor",
-		Keywords: []string{"heavy"}, Kind: "errand", Status: "open",
+		Keywords: []string{"heavy"}, Status: "open",
 		CreatedAt: "2026-01-01T00:00:00Z",
 	}
 	if err := idx.Upsert(ctx, doc); err != nil {

@@ -12,9 +12,7 @@ func projectionTestConfig(dir string, enabled bool) config.Config {
 	return config.Config{
 		Auth:       config.AuthConf{JwtSecret: "test-jwt-secret-1234567890"},
 		Store:      config.StoreConf{Driver: "sqlite", DSN: "file:" + filepath.Join(dir, "taskgame.db") + "?mode=rwc"},
-		Escrow:     config.EscrowConf{InitialBalance: 1000000, Currency: "credits"},
-		Webhook:    config.WebhookConf{Mode: "log", Interval: time.Second, Timeout: time.Second, MaxAttempts: 3},
-		AutoSettle: config.AutoSettleConf{Enabled: false},
+		Webhook: config.WebhookConf{Mode: "log", Interval: time.Second, Timeout: time.Second, MaxAttempts: 3},
 		Scale: config.ScaleConf{
 			Enabled:    enabled,
 			PubSub:     "shared",
