@@ -89,6 +89,13 @@ func (dialect) ExecutorReqSQL() string {
 	return ` AND JSON_CONTAINS(JSON_EXTRACT(tasks.attributes, '$.executor_requirements'), JSON_QUOTE(?))`
 }
 
+func (dialect) ExecutorIDsContainsSQL(negate bool) string {
+	if negate {
+		return ` AND NOT JSON_CONTAINS(tasks.executor_ids, JSON_QUOTE(?))`
+	}
+	return ` AND JSON_CONTAINS(tasks.executor_ids, JSON_QUOTE(?))`
+}
+
 func (dialect) HaversineSQL() string {
 	lat := `CAST(JSON_UNQUOTE(JSON_EXTRACT(tasks.attributes, '$.latitude')) AS DECIMAL(12,8))`
 	lon := `CAST(JSON_UNQUOTE(JSON_EXTRACT(tasks.attributes, '$.longitude')) AS DECIMAL(12,8))`

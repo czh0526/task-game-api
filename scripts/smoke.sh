@@ -341,6 +341,22 @@ run_basic() {
   check "$RESP_BODY" status open
   echo "created ${id} open"
 
+  # Relationship scopes: my published tasks, open tasks I can still claim.
+  request GET "${BASE}/v1/tasks?scope=published" key "$PUB_KEY"
+  expect_code 200 "published scope"
+  check "$RESP_BODY" list_has "$id"
+  request GET "${BASE}/v1/tasks?scope=published" key "$EXE_KEY"
+  expect_code 200 "published scope hides other publishers"
+  check "$RESP_BODY" list_lacks "$id"
+  request GET "${BASE}/v1/tasks?scope=available" key "$EXE_KEY"
+  expect_code 200 "available scope"
+  check "$RESP_BODY" list_has "$id"
+  request GET "${BASE}/v1/tasks?scope=available" key "$PUB_KEY"
+  expect_code 200 "available scope hides own tasks"
+  check "$RESP_BODY" list_lacks "$id"
+  request GET "${BASE}/v1/tasks?scope=published" none ""
+  expect_code 401 "anonymous scope rejected"
+
   request POST "${BASE}/v1/tasks" key "$PUB_KEY" "$body" "$idem"
   expect_code 201 "idempotency replay"
   replay_id="$(json_id "$RESP_BODY")"
@@ -380,6 +396,15 @@ run_basic() {
   check "$RESP_BODY" members_include usr_executor
   echo "accepted (still open)"
 
+  # Once applied, the task leaves "available" for that user and enters
+  # "applied" while it is still in progress.
+  request GET "${BASE}/v1/tasks?scope=available" key "$EXE_KEY"
+  expect_code 200 "available scope hides my application"
+  check "$RESP_BODY" list_lacks "$id"
+  request GET "${BASE}/v1/tasks?scope=applied" key "$EXE_KEY"
+  expect_code 200 "applied scope"
+  check "$RESP_BODY" list_has "$id"
+
   # A second, distinct user applies while the task is still open. Both users
   # accumulate in executor_ids; neither has been awarded anything yet.
   second_tok="$(mint usr_executor_smoke2)"
@@ -401,6 +426,14 @@ run_basic() {
   check "$RESP_BODY" status active
   check "$RESP_BODY" executors_eq usr_executor
   echo "awarded (active, single executor)"
+
+  # The winner keeps seeing the in-progress task; the loser no longer does.
+  request GET "${BASE}/v1/tasks?scope=applied" key "$EXE_KEY"
+  expect_code 200 "applied scope keeps winner"
+  check "$RESP_BODY" list_has "$id"
+  request GET "${BASE}/v1/tasks?scope=applied" bearer "$second_tok"
+  expect_code 200 "applied scope drops loser"
+  check "$RESP_BODY" list_lacks "$id"
 
   # Notification center: the publisher saw both applications, the winner saw
   # an award, and the losing candidate saw an unselected notice. Records are

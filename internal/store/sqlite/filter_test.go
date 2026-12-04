@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"path/filepath"
+	"sort"
 	"testing"
 	"time"
 
@@ -103,6 +104,95 @@ func TestTaskListFilters(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("count design: %d %v", n, err)
 	}
+}
+
+// TestTaskRelationshipFilters exercises the publisher/executor predicates
+// added for the list scope. executor_ids is stored as a JSON array, so these
+// assertions also cover the dialect's json_each / JSON_CONTAINS path.
+func TestTaskRelationshipFilters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "relationship.db")
+	st, err := Open("file:"+path+"?mode=rwc", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+
+	tasks := []model.Task{
+		{ID: "tsk_me_open", Title: "me/open", Status: model.StatusOpen, PublisherID: "usr_me", ExecutorIDs: []string{}, CreatedAt: now, UpdatedAt: now},
+		{ID: "tsk_me_applied", Title: "me/applied", Status: model.StatusOpen, PublisherID: "usr_me", ExecutorIDs: []string{"usr_applicant"}, CreatedAt: now, UpdatedAt: now},
+		{ID: "tsk_me_settled", Title: "me/settled", Status: model.StatusSettled, PublisherID: "usr_me", ExecutorIDs: []string{"usr_applicant"}, CreatedAt: now, UpdatedAt: now},
+		{ID: "tsk_me_other_won", Title: "me/other-won", Status: model.StatusActive, PublisherID: "usr_me", ExecutorIDs: []string{"usr_other"}, CreatedAt: now, UpdatedAt: now},
+		{ID: "tsk_other_open", Title: "other/open", Status: model.StatusOpen, PublisherID: "usr_other", ExecutorIDs: []string{}, CreatedAt: now, UpdatedAt: now},
+		{ID: "tsk_other_applied", Title: "other/applied", Status: model.StatusOpen, PublisherID: "usr_other", ExecutorIDs: []string{"usr_applicant", "usr_other"}, CreatedAt: now, UpdatedAt: now},
+	}
+	for _, task := range tasks {
+		if err := st.Tasks().Insert(ctx, task); err != nil {
+			t.Fatalf("insert %s: %v", task.ID, err)
+		}
+	}
+
+	ids := func(f model.TaskFilter) []string {
+		f.Limit = 100
+		rows, err := st.Tasks().List(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+		assertIDs := func(name string, f model.TaskFilter, want ...string) {
+		t.Helper()
+		got := ids(f)
+		sort.Strings(got)
+		expected := append([]string(nil), want...)
+		sort.Strings(expected)
+		if len(got) != len(expected) {
+			t.Fatalf("%s: got %v, want %v", name, got, want)
+		}
+		for i := range expected {
+			if got[i] != expected[i] {
+				t.Fatalf("%s: got %v, want %v", name, got, want)
+			}
+		}
+		n, err := st.Tasks().Count(ctx, f)
+		if err != nil || n != int64(len(want)) {
+			t.Fatalf("%s count: %d %v, want %d", name, n, err, len(want))
+		}
+	}
+
+	// Publisher only: every task of that publisher, regardless of status.
+	assertIDs("publisher", model.TaskFilter{PublisherID: "usr_me"},
+		"tsk_me_applied", "tsk_me_open", "tsk_me_other_won", "tsk_me_settled")
+
+	// Exclude publisher: a publisher never sees their own tasks as claimable.
+	assertIDs("exclude publisher", model.TaskFilter{ExcludePublisherID: "usr_me"},
+		"tsk_other_applied", "tsk_other_open")
+
+	// Executor contains: the JSON array membership must match individual ids.
+	assertIDs("executor", model.TaskFilter{ExecutorID: "usr_applicant"},
+		"tsk_other_applied", "tsk_me_applied", "tsk_me_settled")
+	assertIDs("executor multi", model.TaskFilter{ExecutorID: "usr_other"},
+		"tsk_other_applied", "tsk_me_other_won")
+
+	// Exclude executor: tasks where the JSON array does not contain the id.
+	assertIDs("exclude executor", model.TaskFilter{ExcludeExecutorID: "usr_applicant"},
+		"tsk_other_open", "tsk_me_other_won", "tsk_me_open")
+
+	// Relationships compose with status / statuses exactly as scopes require.
+	assertIDs("published + open", model.TaskFilter{PublisherID: "usr_me", Status: model.StatusOpen},
+		"tsk_me_applied", "tsk_me_open")
+	assertIDs("applied in progress", model.TaskFilter{ExecutorID: "usr_applicant",
+		Statuses: []string{model.StatusOpen, model.StatusActive, model.StatusInReview}},
+		"tsk_other_applied", "tsk_me_applied")
+	assertIDs("available", model.TaskFilter{Status: model.StatusOpen, ExcludePublisherID: "usr_me",
+		ExcludeExecutorID: "usr_applicant"}, "tsk_other_open")
+	assertIDs("published + exclude", model.TaskFilter{PublisherID: "usr_me", Status: model.StatusOpen,
+		ExcludeExecutorID: "usr_applicant"}, "tsk_me_open")
 }
 
 func TestTaskEmploymentFilterNewValues(t *testing.T) {

@@ -301,6 +301,7 @@ describe("protocol calls", () => {
     });
     await client.listTasks({
       q: "website design",
+      scope: "published",
       keyword: "design",
       urgency: "within_3_days",
       recurrence: "weekly",
@@ -315,6 +316,7 @@ describe("protocol calls", () => {
 
     const params = new URL(calls[0]?.url ?? "").searchParams;
     assert.equal(params.get("q"), "website design");
+    assert.equal(params.get("scope"), "published");
     assert.equal(params.get("keyword"), "design");
     assert.equal(params.get("urgency"), "within_3_days");
     assert.equal(params.get("recurrence"), "weekly");
@@ -325,6 +327,19 @@ describe("protocol calls", () => {
     assert.equal(params.get("radius_km"), "50");
     assert.equal(params.get("sort"), "distance_asc");
     assert.equal(params.get("limit"), "30");
+  });
+
+  it("serializes the available scope on listTasks", async () => {
+    const calls: Captured[] = [];
+    const client = new TaskGameClient({
+      baseUrl: "http://127.0.0.1:8891",
+      fetch: captureFetch(200, { items: [], total: 0 }, calls),
+    });
+    await client.listTasks({ scope: "available" });
+
+    const url = new URL(calls[0]?.url ?? "");
+    assert.equal(url.pathname, "/v1/tasks");
+    assert.equal(url.searchParams.get("scope"), "available");
   });
 
   it("completes an active task with no request body", async () => {

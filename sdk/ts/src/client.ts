@@ -797,6 +797,7 @@ function listQuery(query: ListTasksQuery | undefined): string {
   if (!query) return "";
   const params = new URLSearchParams();
   if (query.q !== undefined) params.set("q", query.q);
+  if (query.scope !== undefined) params.set("scope", query.scope);
   if (query.status !== undefined) params.set("status", query.status);
   if (query.keyword !== undefined) params.set("keyword", query.keyword);
   if (query.urgency !== undefined) params.set("urgency", query.urgency);

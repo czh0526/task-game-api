@@ -8,6 +8,7 @@ export type Route =
   | { name: "home" }
   | { name: "auth"; mode: AuthMode }
   | { name: "tasks"; employment?: TaskEmployment }
+  | { name: "myTasks" }
   | { name: "new"; employment?: TaskEmployment; keyword?: string }
   | { name: "task"; id: string }
   | { name: "scores" }
@@ -27,6 +28,8 @@ export const href = {
   register: "#/login?tab=register",
   tasks: "#/tasks",
   tasksByEmployment: (employment: TaskEmployment) => `#/tasks?employment=${encodeURIComponent(employment)}`,
+  /** Signed-in "我的需求" page. A nested path under /tasks would be parsed as a task id. */
+  myTasks: "#/my-tasks",
   newTask: "#/tasks/new",
   newTaskWithEmployment: (employment: TaskEmployment) => `#/tasks/new?employment=${encodeURIComponent(employment)}`,
   /** Publish link that preselects a category from the home page. */
@@ -70,6 +73,7 @@ export function parseRoute(hash: string): Route {
     const employment = parseEmployment(query?.get("employment"));
     return employment ? { name: "tasks", employment } : { name: "tasks" };
   }
+  if (head === "my-tasks") return { name: "myTasks" };
   if (head === "scores") return { name: "scores" };
   if (head === "chat" && parts[1]) return { name: "conversation", id: safeDecode(parts[1]) };
   if (head === "friends") return { name: "friends" };
@@ -92,6 +96,7 @@ export function defaultHash(): string {
 export function isProtectedRoute(route: Route): boolean {
   return (
     route.name === "tasks" ||
+    route.name === "myTasks" ||
     route.name === "new" ||
     route.name === "scores" ||
     route.name === "conversation" ||

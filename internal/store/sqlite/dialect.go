@@ -81,6 +81,13 @@ func (dialect) ExecutorReqSQL() string {
 	return ` AND EXISTS (SELECT 1 FROM json_each(tasks.attributes, '$.executor_requirements') WHERE value = ?)`
 }
 
+func (dialect) ExecutorIDsContainsSQL(negate bool) string {
+	if negate {
+		return ` AND NOT EXISTS (SELECT 1 FROM json_each(tasks.executor_ids) WHERE value = ?)`
+	}
+	return ` AND EXISTS (SELECT 1 FROM json_each(tasks.executor_ids) WHERE value = ?)`
+}
+
 func (dialect) HaversineSQL() string {
 	return `6371.0088 * 2 * asin(min(1.0, sqrt(
 	pow(sin(radians(json_extract(tasks.attributes, '$.latitude') - ?) / 2), 2) +

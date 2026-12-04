@@ -102,6 +102,10 @@ Webhook:
 	if status, raw := do(t, http.MethodGet, base+"/v1/tasks", "", nil); status != http.StatusOK {
 		t.Fatalf("anonymous market listing %d %s", status, raw)
 	}
+	// A scope is tied to a signed-in caller, so anonymous requests are 401.
+	if status, raw := do(t, http.MethodGet, base+"/v1/tasks?scope=published", "", nil); status != http.StatusUnauthorized {
+		t.Fatalf("anonymous scoped listing %d %s", status, raw)
+	}
 	if status, _ := do(t, http.MethodPost, base+"/v1/tasks", "", nil); status != http.StatusUnauthorized {
 		t.Fatalf("anonymous create status %d", status)
 	}
@@ -144,6 +148,38 @@ Webhook:
 	if len(a.ExecutorRequirements) != 2 || a.ExecutorRequirements[0] != "human" || a.ExecutorRequirements[1] != "experienced" {
 		t.Fatalf("executor_requirements round-trip / dedupe: %v", a.ExecutorRequirements)
 	}
+
+	// scope=published is the caller's own tasks only, via either auth scheme.
+	readIDs := func(status int, raw []byte) []string {
+		t.Helper()
+		if status != http.StatusOK {
+			t.Fatalf("scoped listing %d %s", status, raw)
+		}
+		var page struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+			Total int64 `json:"total"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.Total != int64(len(page.Items)) {
+			t.Fatalf("scoped total %d, items %d", page.Total, len(page.Items))
+		}
+		ids := make([]string, 0, len(page.Items))
+		for _, item := range page.Items {
+			ids = append(ids, item.ID)
+		}
+		return ids
+	}
+	if ids := readIDs(do(t, http.MethodGet, base+"/v1/tasks?scope=published", "dev-publisher-key", nil)); len(ids) != 1 || ids[0] != created.ID {
+		t.Fatalf("publisher scope ids %v, want %s", ids, created.ID)
+	}
+	if ids := readIDs(do(t, http.MethodGet, base+"/v1/tasks?scope=published", "dev-executor-key", nil)); len(ids) != 0 {
+		t.Fatalf("executor scope ids %v, want none", ids)
+	}
+
 	tok, err := auth.SignHS256(c.Auth.JwtSecret, "usr_executor", time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)

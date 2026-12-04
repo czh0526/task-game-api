@@ -14,6 +14,7 @@ import { Conversation } from "./screens/Conversation";
 import { CreateTask } from "./screens/CreateTask";
 import { Friends } from "./screens/Friends";
 import { Home } from "./screens/Home";
+import { MyTasks } from "./screens/MyTasks";
 import { Notifications } from "./screens/Notifications";
 import { Profile } from "./screens/Profile";
 import { Scores } from "./screens/Scores";
@@ -28,6 +29,7 @@ const TITLES: Record<string, string> = {
   home: "首页",
   auth: "登录",
   tasks: "需求列表",
+  myTasks: "我的需求",
   new: "发布需求",
   task: "需求详情",
   scores: "积分",
@@ -119,6 +121,8 @@ function renderRoute(route: Route, gateOpen: boolean) {
       return <AuthScreen mode={route.mode} />;
     case "tasks":
       return gateOpen ? <GatePlaceholder /> : <TaskList />;
+    case "myTasks":
+      return gateOpen ? <GatePlaceholder /> : <MyTasks />;
     case "new":
       return gateOpen ? <GatePlaceholder /> : <CreateTask />;
     case "scores":

@@ -136,6 +136,10 @@ type TaskFilter struct {
 	Q                   string
 	Status              string
 	Statuses            []string
+	PublisherID         string
+	ExcludePublisherID  string
+	ExecutorID          string
+	ExcludeExecutorID   string
 	Keyword             string
 	Urgency             string
 	Recurrence          string

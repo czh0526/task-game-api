@@ -75,6 +75,20 @@ func TestIndexQueryExpressibility(t *testing.T) {
 	if _, ok := indexQuery(model.TaskFilter{Latitude: &lat}); ok {
 		t.Fatal("distance filter must not be index-expressible")
 	}
+	// Relationship filters must fall back to the store: the index has no
+	// publisher/executor data and a fast path would leak the whole market.
+	if _, ok := indexQuery(model.TaskFilter{PublisherID: "usr_me"}); ok {
+		t.Fatal("publisher filter must not be index-expressible")
+	}
+	if _, ok := indexQuery(model.TaskFilter{ExcludePublisherID: "usr_me"}); ok {
+		t.Fatal("exclude-publisher filter must not be index-expressible")
+	}
+	if _, ok := indexQuery(model.TaskFilter{ExecutorID: "usr_me"}); ok {
+		t.Fatal("executor filter must not be index-expressible")
+	}
+	if _, ok := indexQuery(model.TaskFilter{ExcludeExecutorID: "usr_me"}); ok {
+		t.Fatal("exclude-executor filter must not be index-expressible")
+	}
 	if q, ok := indexQuery(model.TaskFilter{Status: "open", Keyword: "piano"}); !ok ||
 		q.Keyword != "piano" || len(q.Statuses) != 1 || q.Statuses[0] != "open" {
 		t.Fatalf("simple filter mapping: %+v ok=%v", q, ok)

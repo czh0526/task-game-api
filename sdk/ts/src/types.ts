@@ -86,6 +86,13 @@ export interface TaskList {
 export interface ListTasksQuery {
   /** Full-text search over title, description and keywords. */
   q?: string;
+  /**
+   * Scope the list to the signed-in caller (requires login; anonymous requests get 401):
+   * - `published`: tasks published by the caller.
+   * - `available`: open tasks the caller has not applied to yet.
+   * - `applied`: tasks the caller applied to that are still in progress (open/active/in_review).
+   */
+  scope?: "published" | "available" | "applied";
   status?: TaskStatus;
   /** Return tasks carrying this exact keyword. */
   keyword?: string;

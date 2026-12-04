@@ -309,6 +309,7 @@ export function TopBar({
                     <span className="mono" title={settings.userId}>{settings.userId}</span>
                   </div>
                   <a role="menuitem" href={href.profile}>我的履历</a>
+                  <a role="menuitem" href={href.myTasks}>我的需求</a>
                   <a role="menuitem" href={href.settings}>用户信息</a>
                   <a role="menuitem" href={href.friends}>好友</a>
                   <a role="menuitem" href={href.scores}>积分</a>

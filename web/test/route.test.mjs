@@ -95,6 +95,15 @@ test("existing task routes still parse", () => {
   assert.deepEqual(parseRoute("#/users/usr_worker"), { name: "worker", id: "usr_worker" });
 });
 
+test("my-tasks route is protected and can be resumed after login", () => {
+  assert.equal(href.myTasks, "#/my-tasks");
+  assert.deepEqual(parseRoute("#/my-tasks"), { name: "myTasks" });
+  assert.deepEqual(parseRoute(href.myTasks), { name: "myTasks" });
+  assert.equal(isProtectedRoute({ name: "myTasks" }), true);
+  const next = encodeURIComponent(href.myTasks);
+  assert.equal(afterLoginHash(`#/login?next=${next}`), "#/my-tasks");
+});
+
 test("notification center route is protected and has a stable href", () => {
   assert.equal(href.notifications, "#/notifications");
   assert.deepEqual(parseRoute("#/notifications"), { name: "notifications" });

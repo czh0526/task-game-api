@@ -405,6 +405,22 @@ func (r *taskRepo) taskWhere(f model.TaskFilter) (string, []any) {
 			args = append(args, status)
 		}
 	}
+	if f.PublisherID != "" {
+		q += ` AND publisher_id = ?`
+		args = append(args, f.PublisherID)
+	}
+	if f.ExcludePublisherID != "" {
+		q += ` AND publisher_id <> ?`
+		args = append(args, f.ExcludePublisherID)
+	}
+	if f.ExecutorID != "" {
+		q += r.d.ExecutorIDsContainsSQL(false)
+		args = append(args, f.ExecutorID)
+	}
+	if f.ExcludeExecutorID != "" {
+		q += r.d.ExecutorIDsContainsSQL(true)
+		args = append(args, f.ExcludeExecutorID)
+	}
 	if f.Q != "" {
 		// Full-text across title, description and keywords. instr() treats the
 		// needle literally, so %, _ and \ in user input need no escaping.

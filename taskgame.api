@@ -13,6 +13,7 @@ type (
 	}
 	ListTasksReq {
 		Status         string `form:"status,optional,options=open|active|in_review|settled|cancelled"`
+		Scope          string `form:"scope,optional"`
 		Employment     string `form:"employment,optional,options=full_time|part_time|hourly|piece_rate|other"`
 		Limit          int64  `form:"limit,optional"`
 		Cursor         string `form:"cursor,optional"`

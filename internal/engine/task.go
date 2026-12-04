@@ -53,6 +53,9 @@ func (e *Engine) GetTask(ctx context.Context, taskID string) (*types.Task, error
 
 // ListTasks filters the marketplace. Cursor is an opaque offset.
 func (e *Engine) ListTasks(ctx context.Context, userID string, req *types.ListTasksReq) (*types.TaskList, error) {
+	if scope := trim(req.Scope); scope != "" && userID == "" {
+		return nil, biz.Unauthorized("login required for scope")
+	}
 	if req.Limit < 0 || req.Limit > 100 {
 		return nil, biz.Invalid("limit must be between 1 and 100")
 	}
@@ -64,7 +67,7 @@ func (e *Engine) ListTasks(ctx context.Context, userID string, req *types.ListTa
 	if err != nil {
 		return nil, err
 	}
-	filter, err := taskFilterFromReq(req)
+	filter, err := taskFilterFromReq(req, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +108,7 @@ func (e *Engine) ListTasks(ctx context.Context, userID string, req *types.ListTa
 // taskFilterFromReq validates the search parameters carried by a list request
 // and maps them onto a store filter. Distance filtering requires both a center
 // coordinate and a positive radius.
-func taskFilterFromReq(req *types.ListTasksReq) (model.TaskFilter, error) {
+func taskFilterFromReq(req *types.ListTasksReq, userID string) (model.TaskFilter, error) {
 	f := model.TaskFilter{
 		Q:                   trim(req.Q),
 		Status:              trim(req.Status),
@@ -118,6 +121,36 @@ func taskFilterFromReq(req *types.ListTasksReq) (model.TaskFilter, error) {
 		Latitude:            req.Latitude,
 		Longitude:           req.Longitude,
 		RadiusKm:            req.RadiusKm,
+	}
+	// Scope narrows the listing to a relationship with the signed-in user and
+	// is consumed here so it never leaks into another filter.
+	switch trim(req.Scope) {
+	case "":
+		// Public market: no relationship filter.
+	case "published":
+		f.PublisherID = userID
+	case "available":
+		// Server forces open, ignoring any status supplied by the caller.
+		// The publisher cannot accept their own task, so hide those too.
+		f.Status = model.StatusOpen
+		f.ExcludePublisherID = userID
+		f.ExcludeExecutorID = userID
+	case "applied":
+		f.ExecutorID = userID
+		f.Status = ""
+		f.Statuses = []string{model.StatusOpen, model.StatusActive, model.StatusInReview}
+		if requested := trim(req.Status); requested != "" {
+			switch requested {
+			case model.StatusOpen, model.StatusActive, model.StatusInReview:
+				f.Statuses = []string{requested}
+			default:
+				// Out-of-progress status is not an error here: an unmatched
+				// status yields an empty page instead.
+				f.Statuses = []string{"__none__"}
+			}
+		}
+	default:
+		return model.TaskFilter{}, biz.Invalid("unknown scope")
 	}
 	switch f.Sort {
 	case "", "recent", "deadline_asc", "distance_asc":

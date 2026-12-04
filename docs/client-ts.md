@@ -424,8 +424,12 @@ await client.listTasks({
   radius_km: 50,
   sort: "distance_asc",
 });
+// Relationship views require sign-in; combine them with any filter above.
+await client.listTasks({ scope: "published", limit: 50 });
+await client.listTasks({ scope: "available", keyword: "保洁" });
+await client.listTasks({ scope: "applied", status: "active" });
 ```
 
-`GET /v1/tasks` also accepts `q` (literal full-text match over title, description and keywords), plus `keyword`, `urgency`, `recurrence`, `employment`, `executor_requirement`, `latitude`/`longitude`/`radius_km` and `sort`. Every filter runs on the server before pagination; the returned `total` is the filtered match count ignoring pagination, so tens of thousands of tasks are never truncated by a single page.
+`GET /v1/tasks` also accepts `q` (literal full-text match over title, description and keywords), plus `keyword`, `urgency`, `recurrence`, `employment`, `executor_requirement`, `latitude`/`longitude`/`radius_km` and `sort`. It also accepts `scope` (`published`, `available`, `applied`), a signed-in relationship view: published = tasks I created; available = open tasks I have not applied to and did not publish; applied = tasks I applied to that are still in progress (open/active/in_review). Anonymous callers passing `scope` get 401. Every filter runs on the server before pagination; the returned `total` is the filtered match count ignoring pagination, so tens of thousands of tasks are never truncated by a single page.
 
 `me()` returns the caller's id, email, and nickname. A confirmed task closes as `settled`; a cancelled task closes as `cancelled`. Message pages are oldest-first. Task lifecycle webhook events are `task.accepted`, `task.awarded`, `task.completed`, `task.settled`, and `task.cancelled`; `task.applied` and `task.unselected` are SSE-only desktop signals, not webhook events.

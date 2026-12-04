@@ -676,7 +676,7 @@ npm run example:exclusive
 cd web && npm install && npm run dev
 ```
 
-打开 `http://localhost:5137` 即可看到公开首页（未登录也能浏览任务，并可点关键字分类筛选）；注册/登录后可进入完整界面。创建任务时可设置 `keywords` 数组，用于首页按关键字分类；还可设置 `attributes`（位置、坐标 latitude/longitude、时限紧急度、重复周期、完成者条件标签），首页据此展示与筛选。`GET /v1/tasks` 支持服务端筛选：`q`（标题/描述/关键字全文检索）、`keyword`、`urgency`、`recurrence`、`employment`、`executor_requirement`、`latitude`/`longitude`+`radius_km`（Haversine 距离）以及 `sort`（recent/deadline_asc/distance_asc），并返回命中总数——筛选在 SQL 里完成，不受 100 条分页上限影响。首页顶部有全文搜索框，所有筛选条件写入 URL（`#/home?q=...&keyword=...`），刷新和分享链接都能还原。任务发布后即为 `open`，可直接浏览和接单；用法、localStorage 键和页面操作见 [`web/README.md`](web/README.md)。进程为本地 Vite 源（`localhost` / `127.0.0.1` / `[::1]` 的 5137、4173 与 5173–5185）加了 CORS 预检，业务路由不变。
+打开 `http://localhost:5137` 即可看到公开首页（未登录也能浏览任务，并可点关键字分类筛选）；注册/登录后可进入完整界面。创建任务时可设置 `keywords` 数组，用于首页按关键字分类；还可设置 `attributes`（位置、坐标 latitude/longitude、时限紧急度、重复周期、完成者条件标签），首页据此展示与筛选。`GET /v1/tasks` 支持服务端筛选：`q`（标题/描述/关键字全文检索）、`keyword`、`urgency`、`recurrence`、`employment`、`executor_requirement`、`latitude`/`longitude`+`radius_km`（Haversine 距离）以及 `sort`（recent/deadline_asc/distance_asc），并返回命中总数——筛选在 SQL 里完成，不受 100 条分页上限影响。登录后可用 `scope=published` / `scope=available` / `scope=applied` 分别查看「我发布的」「我能接的（仅 open、我未申请且不是我发布的）」「我申请接的（仅 open/active/in_review 进行中）」，匿名使用 scope 返回 401；这些视角与上面的筛选条件可叠加。对应前端页面是头像菜单里的「我的需求」（`#/my-tasks`）。首页顶部有全文搜索框，所有筛选条件写入 URL（`#/home?q=...&keyword=...`），刷新和分享链接都能还原。任务发布后即为 `open`，可直接浏览和接单；用法、localStorage 键和页面操作见 [`web/README.md`](web/README.md)。进程为本地 Vite 源（`localhost` / `127.0.0.1` / `[::1]` 的 5137、4173 与 5173–5185）加了 CORS 预检，业务路由不变。
 
 ## TypeScript client
 

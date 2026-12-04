@@ -1532,3 +1532,12 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
   .avatar-editor { gap: 12px; }
   .avatar-editor > .avatar, .avatar-editor-preview { width: 72px; height: 72px; }
 }
+
+/* 我的需求页：.inline 标签里的文本输入与 select 保持同样的外观。 */
+.my-tasks-search .inline input {
+  width: 100%;
+  border: 1px solid #d9d0c2;
+  background: var(--bg-raised);
+  border-radius: 8px;
+  padding: 8px 10px;
+}

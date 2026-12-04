@@ -75,6 +75,7 @@ type HealthResp struct {
 type ListTasksReq struct {
 	Q                   string   `form:"q,optional"`
 	Status              string   `form:"status,optional,options=open|active|in_review|settled|cancelled"`
+	Scope               string   `form:"scope,optional"`
 	Keyword             string   `form:"keyword,optional"`
 	Urgency             string   `form:"urgency,optional,options=within_3_days|within_week|other"`
 	Recurrence          string   `form:"recurrence,optional,options=one_time|daily|weekly|monthly"`
