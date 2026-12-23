@@ -1542,3 +1542,78 @@ button.portal-cat-name:hover, .portal-cat.on .portal-cat-name { color: var(--p-o
   border-radius: 8px;
   padding: 8px 10px;
 }
+
+/* 老年社区专区。 */
+.elderly-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  margin: 18px 20px 0; padding: 24px 28px;
+  border: 1px solid var(--p-line); border-radius: 8px;
+  background: linear-gradient(135deg, var(--p-soft-2), #fff7ef);
+}
+.elderly-hero > div:first-child { max-width: 720px; }
+.elderly-hero-tag {
+  display: inline-block; padding: 3px 10px; border-radius: 999px;
+  background: var(--p-orange); color: #fff; font-size: 0.78rem; font-weight: 650;
+}
+.elderly-hero h2 { margin: 12px 0 8px; font-size: 1.5rem; color: var(--p-blue-dark); }
+.elderly-hero p { margin: 0; color: var(--ink-soft); line-height: 1.7; font-size: 0.92rem; }
+.elderly-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.elderly-hero-stats { display: flex; gap: 14px; flex: none; }
+.elderly-hero-stats > div {
+  min-width: 92px; padding: 12px 14px; text-align: center;
+  border: 1px solid var(--p-line); border-radius: 6px; background: #fff;
+}
+.elderly-hero-stats strong { display: block; font-size: 1.5rem; color: var(--p-orange); }
+.elderly-hero-stats span { font-size: 0.78rem; color: var(--ink-soft); }
+.elderly-categories { padding: 18px 20px 4px; }
+.elderly-refresh {
+  padding: 4px 12px; border: 1px solid var(--p-line); border-radius: 6px;
+  background: #fff; color: var(--p-blue); font-size: 0.8rem; cursor: pointer;
+}
+.elderly-refresh:hover { border-color: var(--p-blue); }
+.elderly-category-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.elderly-category-card {
+  display: flex; flex-direction: column; justify-content: space-between;
+  border: 1px solid var(--p-line); border-radius: 8px; background: #fff; overflow: hidden;
+}
+.elderly-category-card.on { border-color: var(--p-orange); box-shadow: 0 0 0 2px rgba(226,104,26,0.14); }
+.elderly-category-main {
+  display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 8px;
+  border: 0; background: none; text-align: left; cursor: pointer;
+}
+.elderly-category-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.elderly-category-head strong { color: var(--p-blue-dark); font-size: 1rem; }
+.elderly-category-head em { font-style: normal; font-size: 0.78rem; color: var(--p-orange); }
+.elderly-category-desc { color: var(--ink); font-size: 0.86rem; }
+.elderly-category-hint { color: var(--ink-soft); font-size: 0.76rem; }
+.elderly-category-publish {
+  padding: 8px 16px; font-size: 0.8rem; color: var(--p-orange);
+  border-top: 1px dashed var(--p-line); background: #fffaf4;
+}
+.elderly-filter-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.elderly-filter-row button {
+  padding: 5px 12px; border: 1px solid var(--p-line); border-radius: 999px;
+  background: #fff; color: var(--ink-soft); font-size: 0.82rem; cursor: pointer;
+}
+.elderly-filter-row button.on { border-color: var(--p-orange); background: var(--p-orange); color: #fff; }
+.elderly-filter-row button span { opacity: 0.8; }
+.elderly-task-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--p-line); border-radius: 6px; background: #fff; }
+.elderly-task-list li + li { border-top: 1px solid var(--p-line); }
+.elderly-task-list a {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 12px 14px;
+}
+.elderly-task-list a:hover { background: var(--p-soft-2); text-decoration: none; }
+.elderly-task-title { color: var(--ink); font-weight: 600; }
+.elderly-task-meta {
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 0.78rem; color: var(--ink-soft);
+}
+.elderly-task-meta em { font-style: normal; }
+@media (max-width: 900px) {
+  .elderly-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .elderly-hero { flex-direction: column; align-items: stretch; }
+}
+@media (max-width: 700px) {
+  .elderly-category-grid { grid-template-columns: 1fr; }
+}

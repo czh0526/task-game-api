@@ -328,6 +328,7 @@ export function Home() {
         {/* 2. 频道导航带：首页是当前频道 */}
         <nav className="portal-nav" aria-label="任务频道">
           <a className="on" href={href.home}>首页</a>
+          <a href={href.elderly}>老年社区</a>
           <span className="portal-nav-spacer" />
           <span className="portal-nav-count">共 {stats.total} 项需求</span>
         </nav>
@@ -511,6 +512,12 @@ export function Home() {
                 <li><strong>取消任务</strong><br />雇主可在待接单、待指定或进行中阶段取消任务；进入待确认后只能确认完成。</li>
               </ul>
               <p className="portal-side-hint">任务不涉及资金流转。</p>
+            </section>
+
+            <section className="portal-side-card portal-publish">
+              <h3>老年社区</h3>
+              <p className="portal-side-hint">陪诊、居家陪护、助餐做饭、适老维修等助老服务，进入专区按分类查看和发布。</p>
+              <a className="portal-publish-btn" href={href.elderly}>进入老年社区</a>
             </section>
 
             <section className="portal-side-card portal-publish">

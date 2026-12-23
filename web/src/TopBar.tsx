@@ -142,6 +142,7 @@ export function TopBar({
 
   const primary = [
     { label: "首页", href: href.home, active: route.name === "home", public: true },
+    { label: "老年社区", href: href.elderly, active: route.name === "elderly", public: true },
     {
       label: "发需求",
       href: href.newTask,

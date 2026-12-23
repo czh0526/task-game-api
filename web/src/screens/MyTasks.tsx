@@ -43,7 +43,7 @@ function listQuery(
 ): ListTasksQuery {
   const query: ListTasksQuery = { scope: tab, limit: 50 };
   if (q) query.q = q;
-  // scope=available 由服务端强制 open，不传 status。
+  // scope=available 由服务端强制 open/assigning，不传 status。
   if (status && tab !== "available") query.status = status;
   if (employment) query.employment = employment;
   if (keyword) query.keyword = keyword;

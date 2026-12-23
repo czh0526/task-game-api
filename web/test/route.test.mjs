@@ -6,6 +6,9 @@ test("empty hash lands on the homepage", () => {
   assert.deepEqual(parseRoute(""), { name: "home" });
   assert.deepEqual(parseRoute("#/"), { name: "home" });
   assert.equal(href.home, "#/home");
+  assert.equal(href.elderly, "#/elderly");
+  assert.deepEqual(parseRoute("#/elderly"), { name: "elderly" });
+  assert.equal(isProtectedRoute({ name: "elderly" }), false);
   assert.deepEqual(parseRoute("#/login"), { name: "auth", mode: "login" });
   assert.equal(href.login, "#/login");
 });

@@ -6,6 +6,7 @@ export type AuthMode = "login" | "register";
 
 export type Route =
   | { name: "home" }
+  | { name: "elderly" }
   | { name: "auth"; mode: AuthMode }
   | { name: "tasks"; employment?: TaskEmployment }
   | { name: "myTasks" }
@@ -23,6 +24,7 @@ const EMPLOYMENTS: TaskEmployment[] = ["full_time", "part_time", "hourly", "piec
 
 export const href = {
   home: "#/home",
+  elderly: "#/elderly",
   login: "#/login",
   /** Auth screen with the 注册 tab selected. `tab` is omitted for 登录. */
   register: "#/login?tab=register",
@@ -59,6 +61,7 @@ export function parseRoute(hash: string): Route {
   const head = parts[0];
   if (!head) return { name: "home" };
   if (head === "home") return { name: "home" };
+  if (head === "elderly") return { name: "elderly" };
   if (head === "login") return { name: "auth", mode: authModeFromQuery(query) };
   if (head === "tasks" && parts[1] === "new") {
     const employment = parseEmployment(query?.get("employment"));

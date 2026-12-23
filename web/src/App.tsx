@@ -12,6 +12,7 @@ import { href, isProtectedRoute, useRoute, type Route } from "./route";
 import { AuthScreen } from "./screens/AuthScreen";
 import { Conversation } from "./screens/Conversation";
 import { CreateTask } from "./screens/CreateTask";
+import { ElderlyCommunity } from "./screens/ElderlyCommunity";
 import { Friends } from "./screens/Friends";
 import { Home } from "./screens/Home";
 import { MyTasks } from "./screens/MyTasks";
@@ -27,6 +28,7 @@ import { UserCardHost } from "./userCard";
 
 const TITLES: Record<string, string> = {
   home: "首页",
+  elderly: "老年社区",
   auth: "登录",
   tasks: "需求列表",
   myTasks: "我的需求",
@@ -100,7 +102,7 @@ export function App() {
     <div className="app">
       <TopBar route={route} health={health} unreadTotal={unreadTotal} />
 
-      <main className={cx("main", route.name === "auth" && "auth-main", route.name === "home" && "home-main")}>
+      <main className={cx("main", route.name === "auth" && "auth-main", (route.name === "home" || route.name === "elderly") && "home-main")}>
         <ErrorNote message={chatError} />
         {renderRoute(route, gateOpen)}
       </main>
@@ -115,6 +117,8 @@ function renderRoute(route: Route, gateOpen: boolean) {
   switch (route.name) {
     case "home":
       return <Home />;
+    case "elderly":
+      return <ElderlyCommunity />;
     case "task":
       return <TaskDetail key={route.id} id={route.id} />;
     case "auth":
