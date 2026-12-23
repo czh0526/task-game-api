@@ -1,11 +1,10 @@
 -- MySQL 8.0+ schema for Task Game Open Protocol v0.1.
 -- InnoDB, utf8mb4. JSON and timestamps stay TEXT, matching the SQLite port.
--- Amounts are BIGINT (MySQL INTEGER is 32-bit). Message order is seq, not rowid.
+-- Message order is seq, not rowid.
 -- Partial unique indexes are generated columns that are NULL when they do not apply.
 
 CREATE TABLE IF NOT EXISTS users (
     id VARCHAR(128) NOT NULL,
-    balance BIGINT NOT NULL,
     integrity BIGINT NOT NULL,
     ability BIGINT NOT NULL,
     created_at VARCHAR(40) NOT NULL,
@@ -36,84 +35,27 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS tasks (
     id VARCHAR(64) NOT NULL,
-    kind VARCHAR(32) NOT NULL,
     title TEXT NOT NULL,
     description MEDIUMTEXT NOT NULL,
     keywords TEXT NOT NULL,
     attributes TEXT NOT NULL,
     status VARCHAR(32) NOT NULL,
     publisher_id VARCHAR(128) NOT NULL,
-    payment_mode VARCHAR(32) NOT NULL,
-    payment_amount BIGINT NOT NULL,
-    payment_conditions TEXT NOT NULL,
-    milestones MEDIUMTEXT NOT NULL,
     acceptance_deadline VARCHAR(40) NOT NULL,
     acceptance_quality TEXT NOT NULL,
     acceptance_constraints TEXT NOT NULL,
-    review_hours BIGINT NOT NULL,
-    assignee_policy TEXT NOT NULL,
-    competitive MEDIUMTEXT NULL,
-    collaborative MEDIUMTEXT NULL,
     executor_ids TEXT NOT NULL,
-    winning_submission_id VARCHAR(64) NULL,
     review_deadline VARCHAR(40) NULL,
-    escrow_id VARCHAR(64) NOT NULL DEFAULT '',
-    dispute_reason TEXT NOT NULL,
     cancel_reason TEXT NOT NULL,
     cancel_code VARCHAR(64) NOT NULL DEFAULT '',
     cancelled_at VARCHAR(40) NULL,
     chat_id VARCHAR(64) NOT NULL DEFAULT '',
-    funded_at VARCHAR(40) NULL,
-    start_deadline VARCHAR(40) NULL,
-    winner_select_deadline VARCHAR(40) NULL,
-    dispute_role_id VARCHAR(64) NOT NULL DEFAULT '',
-    resolve_json MEDIUMTEXT NOT NULL,
-    max_revisions BIGINT NOT NULL DEFAULT 3,
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL,
     PRIMARY KEY (id),
     KEY idx_tasks_created (created_at, id),
     KEY idx_tasks_review (status, review_deadline),
     KEY idx_tasks_status (status, created_at, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS submissions (
-    id VARCHAR(64) NOT NULL,
-    task_id VARCHAR(64) NOT NULL,
-    milestone_id VARCHAR(64) NOT NULL DEFAULT '',
-    executor_id VARCHAR(128) NOT NULL,
-    payload MEDIUMTEXT NOT NULL,
-    -- Large payloads (>4KB) live in the BlobStore, payload keeps '{}' for
-    -- legacy readers. Reads prefer the ref.
-    payload_ref VARCHAR(128) NOT NULL DEFAULT '',
-    note TEXT NOT NULL,
-    role_id VARCHAR(64) NOT NULL DEFAULT '',
-    status VARCHAR(32) NOT NULL DEFAULT 'current',
-    created_at VARCHAR(40) NOT NULL,
-    PRIMARY KEY (id),
-    KEY idx_submissions_task (task_id, created_at, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS escrow_accounts (
-    id VARCHAR(64) NOT NULL,
-    task_id VARCHAR(64) NOT NULL,
-    held BIGINT NOT NULL,
-    frozen BIGINT NOT NULL,
-    currency VARCHAR(16) NOT NULL,
-    version BIGINT NOT NULL DEFAULT 0,
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_escrow_task (task_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS escrow_entries (
-    id VARCHAR(64) NOT NULL,
-    escrow_id VARCHAR(64) NOT NULL,
-    type VARCHAR(32) NOT NULL,
-    amount BIGINT NOT NULL,
-    to_user_id VARCHAR(128) NOT NULL DEFAULT '',
-    created_at VARCHAR(40) NOT NULL,
-    PRIMARY KEY (id),
-    KEY idx_escrow_entries (escrow_id, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS webhooks (
@@ -159,20 +101,6 @@ CREATE TABLE IF NOT EXISTS chats (
     PRIMARY KEY (id),
     UNIQUE KEY idx_chats_direct_pair (direct_pair),
     KEY idx_chats_task (task_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS invites (
-    id VARCHAR(64) NOT NULL,
-    task_id VARCHAR(64) NOT NULL,
-    user_id VARCHAR(128) NOT NULL,
-    role_id VARCHAR(64) NOT NULL DEFAULT '',
-    status VARCHAR(32) NOT NULL,
-    created_at VARCHAR(40) NOT NULL,
-    updated_at VARCHAR(40) NOT NULL,
-    PRIMARY KEY (id),
-    UNIQUE KEY idx_invites_task_user (task_id, user_id),
-    KEY idx_invites_task (task_id, created_at, id),
-    KEY idx_invites_user (user_id, status, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -230,6 +158,18 @@ CREATE TABLE IF NOT EXISTS score_events (
     created_at VARCHAR(40) NOT NULL,
     PRIMARY KEY (id),
     KEY idx_score_events_user (user_id, created_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS notification_records (
+    id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(128) NOT NULL,
+    type VARCHAR(32) NOT NULL,
+    task_id VARCHAR(64) NOT NULL,
+    actor_user_id VARCHAR(128) NOT NULL,
+    read_at VARCHAR(40) NULL,
+    created_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_notification_records_user (user_id, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS friend_requests (

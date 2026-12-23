@@ -137,18 +137,11 @@ Auth:
       UserId: usr_publisher
     - Key: dev-executor-key
       UserId: usr_executor
-    - Key: dev-arbiter-key
-      UserId: usr_arbiter
-Escrow:
-  InitialBalance: 1000000
-  Currency: credits
-  ArbiterUserIds: ["usr_arbiter"]
 Store:
   Mode: domain
   Driver: mysql
   DSN: "$D0"
   Cells: ["$D0", "$D1", "$D2"]
-  InitialBalance: 1000000
 Scale:
   Enabled: true
   PubSub: redis

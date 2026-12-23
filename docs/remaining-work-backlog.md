@@ -11,13 +11,13 @@
 - **部分完成**：历史口径；本清单当前已无此状态项；
 - **未完成**：尚无实现。
 
-结论：本清单已无待编码、待真机验证的条目。avatar/payload 大字段外置已完成（存量迁移需维护窗口）；剩余事项只有部署侧告警接入。
+结论：本清单已无待编码、待真机验证的条目。avatar 等大字段外置已完成（存量迁移需维护窗口）；剩余事项只有部署侧告警接入。
 
 ## 优先级定义
 
 | 级别 | 含义 |
 |---|---|
-| **P0 阻塞** | 不做就不能安全切域或上线；涉及数据正确性、资金或 ID 冲突 |
+| **P0 阻塞** | 不做就不能安全切域或上线；涉及数据正确性或 ID 冲突 |
 | **P1 必需** | 切分或上线窗口内必须完成；否则一致性、可观测性存在缺口 |
 | **P2 重要** | 上线后不久要做；不做则分片拿不到规模化收益（扇出查询、在线库膨胀） |
 | **P3 优化** | 降低存储成本与写放大，可排期延后 |
@@ -29,7 +29,7 @@
 | 1 | Snowflake ID 生成器（控制面分配 worker id） | 一 | P0 | 已完成 | 无 |
 | 2 | `SQLUnique`：global_unique 表 + 进程内缓存 | 一 | P0 | 已完成 | 无 |
 | 3 | 注册/邮箱登录流程改造 | 一 | P0 | 已完成 | 1、2 |
-| 4 | 跨 user/task 资金事务补偿与对账 | 一 | P0 | 已完成 | 6（设计层面） |
+| 4 | 跨 user/task 事务补偿与对账 | 一 | P0 | 已完成 | 6（设计层面） |
 | 5 | `AssignInTx`：目录行与业务行同事务 | 一 | P1 | 已完成 | 共置时同事务；非共置退化为最终一致 |
 | 6 | 维护窗口并发写保护（CDC 或冻结写入） | 一 | P1 | 已完成 | 采用冻结写入；持续双写未做 |
 | 7 | 控制面高可用（SQLDirectory 主从） | 一 | P1 | 已完成 | 读缓存 + 可选 ReplicaDSN |
@@ -67,11 +67,11 @@
 - 前置：1、2。
 - **状态：已完成。** `internal/account/account.go` 已接线，`internal/account/identity_test.go` 覆盖切分后按邮箱定位用户；凭据读取使用可选 `GetCredentials(id)`，不扩大 `Users().Get` 的公开契约。
 
-### 4. 跨 user/task 资金事务补偿 — P0
+### 4. 跨 user/task 事务补偿 — P0
 
-- 做什么：两域分置后把资金操作拆成多个单域事务，用持久化 saga + 幂等重试 + 后台对账兜底。
-- 验收：扣款成功而任务创建失败时可补偿；对账能发现单边账。
-- **状态：已完成。** `internal/compensation` 提供 `SQLLog`、lease-based `Coordinator`、`FundHoldHandler`；通过 `Scale.Compensation.Enabled` 开启，并在 `/metrics` 暴露补偿次数。
+- 做什么：两域分置后把跨 user/task 的写操作拆成多个单域事务，用持久化 saga + 幂等重试 + 后台对账兜底。
+- 验收：任务状态与积分写入分处两域时能补偿到一致状态；对账能发现单边写入。
+- **状态：已完成。** `internal/compensation` 提供 `SQLLog`、lease-based `Coordinator` 与 forward/compensate 钩子；通过 `Scale.Compensation.Enabled` 开启，并在 `/metrics` 暴露补偿次数。
 
 ### 5. `AssignInTx` 目录同事务写入 — P1
 
@@ -147,7 +147,7 @@
 
 - 做什么：按 `docs/physical-shard-drill.md` 在 4 个 MySQL 库 + 独立控制面库上跑 message/user/task 三域的完整 copy→verify→cutover→rollback。
 - 验收：三域各自可单独切、单独回滚，MySQL 生成列行为一致。
-- **状态：已完成。** 在清空 3307-3311/6379 后执行 `scripts/drill-mysql.sh --keep`，修复了脚本中数据库容器名硬编码、`mysqladmin ping` 过早判活、演练配置缺 `Name`/arbiter key 等阻塞点；基础设施、4 库 schema 初始化、三域目录回填与完整 smoke 全部通过。随后对真实会话 `cht_01a8baeaceab13a9e5c7d5f1` 手工执行 `plan/copy/verify/cutover`：3 条消息与 1 个阅读游标从 shard 0 迁到 shard 3，目录从 0 翻到 3，源行清理；`last_read_rowid` 由 4 重建为 2，`cursor-bump` 把 epoch 升到 1。再执行 `rollback`：目录翻回 0，shard 0 有 4 条消息、shard 3 为 0，epoch 升到 2。演练容器与 API 进程已清理，3306 上的既有 MySQL 未受影响。
+- **状态：已完成。** 在清空 3307-3311/6379 后执行 `scripts/drill-mysql.sh --keep`，修复了脚本中数据库容器名硬编码、`mysqladmin ping` 过早判活、演练配置缺 `Name` 字段等阻塞点；基础设施、4 库 schema 初始化、三域目录回填与完整 smoke 全部通过。随后对真实会话 `cht_01a8baeaceab13a9e5c7d5f1` 手工执行 `plan/copy/verify/cutover`：3 条消息与 1 个阅读游标从 shard 0 迁到 shard 3，目录从 0 翻到 3，源行清理；`last_read_rowid` 由 4 重建为 2，`cursor-bump` 把 epoch 升到 1。再执行 `rollback`：目录翻回 0，shard 0 有 4 条消息、shard 3 为 0，epoch 升到 2。演练容器与 API 进程已清理，3306 上的既有 MySQL 未受影响。
 
 ### 16. 独立 DSN 下的多进程回归 — P1
 

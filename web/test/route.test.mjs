@@ -45,7 +45,6 @@ test("protected routes are defined by the URL, not sign-in state", () => {
   assert.equal(isProtectedRoute({ name: "profile" }), true);
   assert.equal(isProtectedRoute({ name: "worker", id: "usr_a" }), false);
   assert.equal(isProtectedRoute({ name: "scores" }), true);
-  assert.equal(isProtectedRoute({ name: "invites" }), true);
 });
 
 test("after-login redirect honours a safe next hash", () => {
@@ -59,10 +58,33 @@ test("after-login redirect honours a safe next hash", () => {
   assert.equal(afterLoginHash(`#/login?next=${encodeURIComponent("//evil.example")}`), "#/home");
 });
 
-test("kind query preselects the task list filter", () => {
-  assert.deepEqual(parseRoute("#/tasks?kind=competitive"), { name: "tasks", kind: "competitive" });
-  assert.equal(href.tasksByKind("collaborative"), "#/tasks?kind=collaborative");
-  assert.deepEqual(parseRoute("#/tasks?kind=unknown"), { name: "tasks", kind: undefined });
+test("employment query preselects publish and list views", () => {
+  assert.deepEqual(parseRoute("#/tasks?employment=full_time"), { name: "tasks", employment: "full_time" });
+  assert.deepEqual(parseRoute("#/tasks?employment=part_time"), { name: "tasks", employment: "part_time" });
+  assert.deepEqual(parseRoute("#/tasks?employment=hourly"), { name: "tasks", employment: "hourly" });
+  assert.deepEqual(parseRoute("#/tasks?employment=piece_rate"), { name: "tasks", employment: "piece_rate" });
+  assert.deepEqual(parseRoute("#/tasks?employment=other"), { name: "tasks", employment: "other" });
+  assert.deepEqual(parseRoute("#/tasks/new?employment=full_time"), { name: "new", employment: "full_time" });
+  assert.deepEqual(parseRoute("#/tasks/new?employment=part_time"), { name: "new", employment: "part_time" });
+  assert.deepEqual(parseRoute("#/tasks/new?employment=hourly"), { name: "new", employment: "hourly" });
+  assert.deepEqual(parseRoute("#/tasks?employment=unknown"), { name: "tasks" });
+  assert.equal(href.tasksByEmployment("full_time"), "#/tasks?employment=full_time");
+  assert.equal(href.newTaskWithEmployment("part_time"), "#/tasks/new?employment=part_time");
+});
+
+test("publish dropdown categories preselect the keyword field", () => {
+  assert.deepEqual(parseRoute(`#/tasks/new?keyword=${encodeURIComponent("保洁")}`), { name: "new", keyword: "保洁" });
+  assert.deepEqual(parseRoute("#/tasks/new?employment=hourly&keyword=design"), {
+    name: "new",
+    employment: "hourly",
+    keyword: "design",
+  });
+  assert.deepEqual(parseRoute("#/tasks/new?keyword=%20%20"), { name: "new" });
+  assert.equal(href.newTaskWithKeyword("保洁"), `#/tasks/new?keyword=${encodeURIComponent("保洁")}`);
+  assert.equal(
+    href.newTaskWithKeyword("保洁", "hourly"),
+    `#/tasks/new?employment=hourly&keyword=${encodeURIComponent("保洁")}`,
+  );
 });
 
 test("existing task routes still parse", () => {
@@ -71,4 +93,26 @@ test("existing task routes still parse", () => {
   assert.deepEqual(parseRoute("#/friends"), { name: "friends" });
   assert.deepEqual(parseRoute("#/profile"), { name: "profile" });
   assert.deepEqual(parseRoute("#/users/usr_worker"), { name: "worker", id: "usr_worker" });
+});
+
+test("my-tasks route is protected and can be resumed after login", () => {
+  assert.equal(href.myTasks, "#/my-tasks");
+  assert.deepEqual(parseRoute("#/my-tasks"), { name: "myTasks" });
+  assert.deepEqual(parseRoute(href.myTasks), { name: "myTasks" });
+  assert.equal(isProtectedRoute({ name: "myTasks" }), true);
+  const next = encodeURIComponent(href.myTasks);
+  assert.equal(afterLoginHash(`#/login?next=${next}`), "#/my-tasks");
+});
+
+test("notification center route is protected and has a stable href", () => {
+  assert.equal(href.notifications, "#/notifications");
+  assert.deepEqual(parseRoute("#/notifications"), { name: "notifications" });
+  assert.deepEqual(parseRoute(href.notifications), { name: "notifications" });
+  assert.deepEqual(parseRoute("#/notifications?task=tsk_1"), { name: "notifications" });
+  // Unknown trailing segments are ignored, as with the other hash routes.
+  assert.deepEqual(parseRoute("#/notifications/unknown"), { name: "notifications" });
+  assert.equal(isProtectedRoute({ name: "notifications" }), true);
+  // A safe next hash can send a signed-out visitor to the notification center.
+  const next = encodeURIComponent(href.notifications);
+  assert.equal(afterLoginHash(`#/login?next=${next}`), "#/notifications");
 });

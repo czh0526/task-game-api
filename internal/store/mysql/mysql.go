@@ -122,20 +122,15 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := ensureDeliveryBodyRef(ctx, conn); err != nil {
 		return err
 	}
-	// Large submission payloads may live in the blob tier. An upgraded v1
-	// database may not have submissions at all, so skip when absent.
-	if err := ensureSubmissionPayloadRef(ctx, conn); err != nil {
-		return err
-	}
-	// Collaborative invitations bind to a materialized seat. The invites table
-	// may be absent on an upgraded v1 database, so skip when absent.
-	if err := ensureInviteRoleColumn(ctx, conn); err != nil {
-		return err
-	}
 	// Version 1 only runs once, so tables appended to schema.sql after a
 	// database was stamped never reach an upgraded database. The shard
 	// directory and outbox are additive, so repair them on every startup.
 	if err := ensureShardTables(ctx, conn); err != nil {
+		return err
+	}
+	// notification_records was appended after version 1 was stamped, so an
+	// already-migrated database must gain it explicitly on startup.
+	if err := ensureNotificationTable(ctx, conn); err != nil {
 		return err
 	}
 	return ensureResume(ctx, conn)
@@ -172,66 +167,6 @@ func ensureDeliveryBodyRef(ctx context.Context, conn *sql.Conn) error {
 	return nil
 }
 
-// ensureSubmissionPayloadRef adds the large-payload blob reference column to
-// databases that predate payload externalization. An upgraded v1 database may
-// not have the submissions table, so check for it before altering.
-func ensureSubmissionPayloadRef(ctx context.Context, conn *sql.Conn) error {
-	var hasTable int
-	if err := conn.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM information_schema.TABLES
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'submissions'`).Scan(&hasTable); err != nil {
-		return err
-	}
-	if hasTable == 0 {
-		return nil
-	}
-	var n int
-	if err := conn.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM information_schema.COLUMNS
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'submissions'
-		  AND COLUMN_NAME = 'payload_ref'`).Scan(&n); err != nil {
-		return err
-	}
-	if n > 0 {
-		return nil
-	}
-	if _, err := conn.ExecContext(ctx,
-		`ALTER TABLE submissions ADD COLUMN payload_ref VARCHAR(128) NOT NULL DEFAULT ''`); err != nil {
-		return fmt.Errorf("mysql submissions.payload_ref: %w", err)
-	}
-	return nil
-}
-
-// ensureInviteRoleColumn adds the seat binding to databases created before
-// collaborative invites were tied to a role. Old task-level invites keep an
-// empty role_id and still require the acceptor to pick a seat.
-func ensureInviteRoleColumn(ctx context.Context, conn *sql.Conn) error {
-	var hasTable int
-	if err := conn.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM information_schema.TABLES
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'invites'`).Scan(&hasTable); err != nil {
-		return err
-	}
-	if hasTable == 0 {
-		return nil
-	}
-	var n int
-	if err := conn.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM information_schema.COLUMNS
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'invites'
-		  AND COLUMN_NAME = 'role_id'`).Scan(&n); err != nil {
-		return err
-	}
-	if n > 0 {
-		return nil
-	}
-	if _, err := conn.ExecContext(ctx,
-		`ALTER TABLE invites ADD COLUMN role_id VARCHAR(64) NOT NULL DEFAULT ''`); err != nil {
-		return fmt.Errorf("mysql invites.role_id: %w", err)
-	}
-	return nil
-}
-
 // ensureShardTables repairs MySQL databases created before message sharding
 // existed. SQLite re-runs its whole schema on every Open and needs no repair.
 func ensureShardTables(ctx context.Context, conn *sql.Conn) error {
@@ -254,6 +189,25 @@ CREATE TABLE IF NOT EXISTS message_outbox (
     projected TINYINT NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     KEY idx_outbox_projected (projected)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
+	return execScript(ctx, conn, ddl)
+}
+
+// ensureNotificationTable adds the notification-center table to databases that
+// were stamped with schema version 1 before notifications existed. SQLite
+// re-runs its whole schema on every Open and needs no equivalent repair.
+func ensureNotificationTable(ctx context.Context, conn *sql.Conn) error {
+	const ddl = `
+CREATE TABLE IF NOT EXISTS notification_records (
+    id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(128) NOT NULL,
+    type VARCHAR(32) NOT NULL,
+    task_id VARCHAR(64) NOT NULL,
+    actor_user_id VARCHAR(128) NOT NULL,
+    read_at VARCHAR(40) NULL,
+    created_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_notification_records_user (user_id, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
 	return execScript(ctx, conn, ddl)
 }

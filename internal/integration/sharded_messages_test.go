@@ -68,17 +68,11 @@ Store:
   DSN: %q
   Shards: 2
   ShardDSN: %q
-Escrow:
-  InitialBalance: 1000000
-  Currency: credits
 Webhook:
   Mode: log
   Interval: 1s
   Timeout: 1s
   MaxAttempts: 2
-AutoSettle:
-  Enabled: false
-  Interval: 1s
 `, port, dsn, shardDSN)
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)

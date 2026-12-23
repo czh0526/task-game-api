@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import type { TaskKind, TaskStatus } from "taskgame-client";
-import { KIND_LABEL, STATUS_LABEL } from "./format";
+import type { TaskStatus } from "taskgame-client";
+import { STATUS_LABEL } from "./format";
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
@@ -64,14 +64,6 @@ export function StatusPill({ status }: { status: TaskStatus }) {
   return (
     <span className="pill" data-status={status}>
       {STATUS_LABEL[status]} <span className="en">{status}</span>
-    </span>
-  );
-}
-
-export function KindPill({ kind }: { kind: TaskKind }) {
-  return (
-    <span className="pill kind">
-      {KIND_LABEL[kind]} <span className="en">{kind}</span>
     </span>
   );
 }

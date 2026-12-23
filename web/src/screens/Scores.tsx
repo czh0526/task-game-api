@@ -95,7 +95,7 @@ export function Scores() {
             </div>
           </div>
           <h2>最近变动</h2>
-          {(scores.recent ?? []).length === 0 ? <p className="hint">暂无记录。协作退出也会记一条 0 / 0，原因 collaborative_dropout。</p> : null}
+          {(scores.recent ?? []).length === 0 ? <p className="hint">暂无记录。</p> : null}
           {(scores.recent ?? []).length > 0 ? (
             <table>
               <thead>

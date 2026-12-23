@@ -176,7 +176,17 @@ function PhotoThumb({ src, alt }: { src: string; alt: string }) {
   return <img src={src} alt={alt} onError={() => setFailed(true)} />;
 }
 
-export function PersonalFacts({ profile, empty }: { profile: WorkerProfile; empty: string }) {
+const LONG_FACT_LABELS = ["个人介绍", "特长说明", "其它补充"] as const;
+
+export function PersonalFacts({
+  profile,
+  empty,
+  longLabels = LONG_FACT_LABELS,
+}: {
+  profile: WorkerProfile;
+  empty: string;
+  longLabels?: readonly string[];
+}) {
   const short: Array<[string, string]> = [
     ["姓名", profile.legal_name],
     ["性别", profile.gender],
@@ -189,7 +199,7 @@ export function PersonalFacts({ profile, empty }: { profile: WorkerProfile; empt
     ["个人介绍", profile.introduction],
     ["特长说明", profile.specialty],
     ["其它补充", profile.extra],
-  ].filter((row): row is [string, string] => Boolean(row[1]?.trim()));
+  ].filter((row): row is [string, string] => longLabels.includes(row[0]) && Boolean(row[1]?.trim()));
   const anyShort = short.some(([, value]) => value.trim());
   if (!anyShort && long.length === 0) return <p className="hint">{empty}</p>;
   return (
@@ -224,6 +234,32 @@ export function PersonalFacts({ profile, empty }: { profile: WorkerProfile; empt
   );
 }
 
+export function ResumeTextSection({
+  title,
+  value,
+  empty,
+}: {
+  title: string;
+  value?: string | null;
+  empty: string;
+}) {
+  const text = value?.trim() ?? "";
+  return (
+    <section className="settings-block">
+      <h2>{title}</h2>
+      {text ? (
+        <ul className="resume-list">
+          <li className="resume-item">
+            <p className="resume-desc">{text}</p>
+          </li>
+        </ul>
+      ) : (
+        <p className="hint">{empty}</p>
+      )}
+    </section>
+  );
+}
+
 export function ResumeList({
   entries,
   compact = false,
@@ -254,7 +290,9 @@ function ResumeItem({ entry }: { entry: ResumeEntry }) {
     <li className="resume-item">
       <p className="resume-meta">{resumePeriod(entry.start, entry.end)}</p>
       {entry.description ? <p className="resume-desc">{entry.description}</p> : null}
-      <p className="resume-meta">雇主是否愿意协助确认：{willing ? "愿意" : "不愿意"}</p>
+      <p className={willing ? "resume-meta" : "resume-meta resume-unwilling"}>
+        雇主是否愿意协助确认：{willing ? "愿意" : "不方便"}
+      </p>
       {willing && entry.employer_phone ? <p className="resume-meta">雇主电话 {entry.employer_phone}</p> : null}
     </li>
   );

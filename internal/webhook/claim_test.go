@@ -42,12 +42,12 @@ func TestClaimLeaseSQLite(t *testing.T) {
 	now := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
 	if err := st.Webhooks().Insert(ctx, model.Webhook{
 		ID: "wh_1", OwnerID: "usr_publisher", URL: "http://127.0.0.1/hook", Secret: "secret-secret-secret",
-		Events: []string{"task.funded"}, CreatedAt: now,
+		Events: []string{model.EventTaskSettled}, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Deliveries().Insert(ctx, model.Delivery{
-		ID: "dlv_1", WebhookID: "wh_1", EventID: "evt_1", EventType: "task.funded",
+		ID: "dlv_1", WebhookID: "wh_1", EventID: "evt_1", EventType: model.EventTaskSettled,
 		Body: "{}", Status: model.DeliveryPending, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -80,12 +80,12 @@ func assertOneDelivery(t *testing.T, st store.Store) {
 	t.Cleanup(srv.Close)
 	if err := st.Webhooks().Insert(ctx, model.Webhook{
 		ID: "wh_1", OwnerID: "usr_publisher", URL: srv.URL, Secret: "secret-secret-secret",
-		Events: []string{"task.funded"}, CreatedAt: now,
+		Events: []string{model.EventTaskSettled}, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Deliveries().Insert(ctx, model.Delivery{
-		ID: "dlv_1", WebhookID: "wh_1", EventID: "evt_1", EventType: "task.funded",
+		ID: "dlv_1", WebhookID: "wh_1", EventID: "evt_1", EventType: model.EventTaskSettled,
 		Body: `{"id":"evt_1"}`, Status: model.DeliveryPending, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)

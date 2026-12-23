@@ -44,6 +44,23 @@ test("parseFrames handles split chunks at arbitrary byte boundaries", () => {
   assert.equal(buffer, "");
 });
 
+test("parseFrames carries the three task signal frames", () => {
+  const signals = [
+    { type: "task.applied", task_id: "tsk_1", actor_user_id: "usr_b" },
+    { type: "task.awarded", task_id: "tsk_1", actor_user_id: "usr_publisher" },
+    { type: "task.unselected", task_id: "tsk_1", actor_user_id: "usr_publisher" },
+  ];
+  const wire = signals
+    .map((signal, index) => `id: ${index + 1}\ndata: ${JSON.stringify(signal)}\n\n`)
+    .join("");
+  const { frames, rest } = parseFrames(wire);
+  assert.equal(rest, "");
+  assert.deepEqual(
+    frames.map((frame) => JSON.parse(frame.data)),
+    signals,
+  );
+});
+
 test("parseFrames skips heartbeat comments and joins multiline data", () => {
   const { frames } = parseFrames(": ping\n\nid: 3\ndata: one\ndata: two\n\n");
   assert.deepEqual(frames, [{ id: "3", data: "one\ntwo" }]);

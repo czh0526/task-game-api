@@ -53,9 +53,9 @@ func TestListTasksViaIndex(t *testing.T) {
 		t.Fatalf("keyword miss: %+v err=%v", list, err)
 	}
 
-	// A complex filter (amount range) is not index-expressible and falls back
-	// to the store; the task still shows up because its amount is in range.
-	list, err = e.ListTasks(ctx, "usr_reader", &types.ListTasksReq{MinAmount: 1, Limit: 20})
+	// A non-recent sort is not index-expressible and falls back to the store;
+	// the task still shows up there.
+	list, err = e.ListTasks(ctx, "usr_reader", &types.ListTasksReq{Sort: "deadline_asc", Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,15 +65,29 @@ func TestListTasksViaIndex(t *testing.T) {
 }
 
 func TestIndexQueryExpressibility(t *testing.T) {
-	if _, ok := indexQuery(model.TaskFilter{Sort: "amount_desc"}); ok {
+	if _, ok := indexQuery(model.TaskFilter{Sort: "deadline_asc"}); ok {
 		t.Fatal("non-recent sort must not be index-expressible")
 	}
-	if _, ok := indexQuery(model.TaskFilter{MinAmount: 5}); ok {
-		t.Fatal("amount filter must not be index-expressible")
+	if _, ok := indexQuery(model.TaskFilter{Employment: model.EmploymentHourly}); ok {
+		t.Fatal("employment filter must not be index-expressible")
 	}
 	lat := 1.0
 	if _, ok := indexQuery(model.TaskFilter{Latitude: &lat}); ok {
 		t.Fatal("distance filter must not be index-expressible")
+	}
+	// Relationship filters must fall back to the store: the index has no
+	// publisher/executor data and a fast path would leak the whole market.
+	if _, ok := indexQuery(model.TaskFilter{PublisherID: "usr_me"}); ok {
+		t.Fatal("publisher filter must not be index-expressible")
+	}
+	if _, ok := indexQuery(model.TaskFilter{ExcludePublisherID: "usr_me"}); ok {
+		t.Fatal("exclude-publisher filter must not be index-expressible")
+	}
+	if _, ok := indexQuery(model.TaskFilter{ExecutorID: "usr_me"}); ok {
+		t.Fatal("executor filter must not be index-expressible")
+	}
+	if _, ok := indexQuery(model.TaskFilter{ExcludeExecutorID: "usr_me"}); ok {
+		t.Fatal("exclude-executor filter must not be index-expressible")
 	}
 	if q, ok := indexQuery(model.TaskFilter{Status: "open", Keyword: "piano"}); !ok ||
 		q.Keyword != "piano" || len(q.Statuses) != 1 || q.Statuses[0] != "open" {

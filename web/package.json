@@ -11,6 +11,7 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs"
   },
   "dependencies": {
+    "docx": "^9.16.2",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "taskgame-client": "file:../sdk/ts"

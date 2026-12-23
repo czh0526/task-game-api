@@ -82,14 +82,6 @@ func (r *userRepo) GetAvatar(ctx context.Context, id string) (model.UserAvatar, 
 	return repos.Users().GetAvatar(ctx, id)
 }
 
-func (r *userRepo) AddBalance(ctx context.Context, id string, delta int64) error {
-	repos, err := r.s.userRepos(ctx, id, false)
-	if err != nil {
-		return err
-	}
-	return repos.Users().AddBalance(ctx, id, delta)
-}
-
 func (r *userRepo) ApplyScore(ctx context.Context, id string, deltaIntegrity, deltaAbility int64) error {
 	repos, err := r.s.userRepos(ctx, id, false)
 	if err != nil {

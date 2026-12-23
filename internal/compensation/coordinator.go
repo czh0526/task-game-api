@@ -79,8 +79,8 @@ func WithHandler(kind string, h Handler) Option {
 }
 
 // RegisterHandler attaches a handler after construction. The service graph
-// builds the coordinator before the store is available, so the fund handler
-// is registered here rather than via an Option.
+// builds the coordinator before the store is available, so handlers are
+// registered here rather than via an Option.
 func (c *Coordinator) RegisterHandler(kind string, h Handler) *Coordinator {
 	c.handlers[kind] = h
 	return c
