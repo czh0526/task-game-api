@@ -59,9 +59,6 @@ Store:
   Shards: %d
   ShardDSNs:
 %s
-Escrow:
-  InitialBalance: 1000000
-  Currency: credits
 Webhook:
   Mode: log
   Interval: 1s

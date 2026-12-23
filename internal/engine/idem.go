@@ -137,8 +137,8 @@ func call[T any](e *Engine, ctx context.Context, userID, method, path, key strin
 	return out, err
 }
 
-// recordCDC records only when T is a task DTO; other write results (invites,
-// friend groups, etc.) do not affect the task search index.
+// recordCDC records only when T is a task DTO; other write results (friend
+// groups, etc.) do not affect the task search index.
 func (e *Engine) recordCDC(ctx context.Context, out any) {
 	if task, ok := any(out).(*types.Task); ok {
 		e.recordTaskDTO(ctx, task)

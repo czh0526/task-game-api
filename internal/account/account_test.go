@@ -71,7 +71,7 @@ func TestRegisterLoginAndTokenShape(t *testing.T) {
 	if visible.PasswordHash != "" {
 		t.Fatal("Get leaked the password hash")
 	}
-	if visible.Balance != 1_000_000 || visible.Email != "publisher@example.com" {
+	if visible.Email != "publisher@example.com" {
 		t.Fatalf("user %+v", visible)
 	}
 

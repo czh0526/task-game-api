@@ -13,10 +13,12 @@ import { parseFrames, streamUrl } from "./sse";
 export const SIGNAL_EVENT = "taskgame:signal";
 
 export interface StreamSignal {
-  type: "chat.message" | "hello" | "resync";
+  type: "chat.message" | "hello" | "resync" | "task.applied" | "task.awarded" | "task.unselected";
   chat_id?: string;
   message_id?: string;
   sender_id?: string;
+  task_id?: string;
+  actor_user_id?: string;
 }
 
 const BASE_BACKOFF_MS = 1_000;

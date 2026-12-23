@@ -184,7 +184,8 @@ func TestFriendRequestLifecycle(t *testing.T) {
 	if err != nil || len(groups.Items) != 2 || groups.Items[0].Id != group.Id || groups.Items[1].Id != second.Id {
 		t.Fatalf("group order %+v %v", groups, err)
 	}
-	if _, err := eng.UpdateFriendGroup(ctx, "usr_b", &types.PatchFriendGroupReq{GroupId: group.Id, Name: strPtr("偷")}); codeOf(err) != "not_found" {
+	otherName := "偷"
+	if _, err := eng.UpdateFriendGroup(ctx, "usr_b", &types.PatchFriendGroupReq{GroupId: group.Id, Name: &otherName}); codeOf(err) != "not_found" {
 		t.Fatalf("rename other group: %v", err)
 	}
 

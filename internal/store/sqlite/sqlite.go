@@ -121,37 +121,17 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if err := addColumns(ctx, db, "tasks", map[string]string{
-		"keywords":               "TEXT NOT NULL DEFAULT '[]'",
-		"attributes":             "TEXT NOT NULL DEFAULT '{}'",
-		"cancel_reason":          "TEXT NOT NULL DEFAULT ''",
-		"cancel_code":            "TEXT NOT NULL DEFAULT ''",
-		"cancelled_at":           "TEXT",
-		"chat_id":                "TEXT NOT NULL DEFAULT ''",
-		"funded_at":              "TEXT",
-		"start_deadline":         "TEXT",
-		"winner_select_deadline": "TEXT",
-		"dispute_role_id":        "TEXT NOT NULL DEFAULT ''",
-		"resolve_json":           "TEXT NOT NULL DEFAULT ''",
-		"max_revisions":          "INTEGER NOT NULL DEFAULT 3",
-	}); err != nil {
-		return err
-	}
-	if err := addColumns(ctx, db, "submissions", map[string]string{
-		"role_id":     "TEXT NOT NULL DEFAULT ''",
-		"status":      "TEXT NOT NULL DEFAULT 'current'",
-		"payload_ref": "TEXT NOT NULL DEFAULT ''",
-	}); err != nil {
-		return err
-	}
-	// Collaborative invitations bind to a materialized seat. Older databases
-	// get the column on startup and keep their task-level invites (empty role).
-	if err := addColumns(ctx, db, "invites", map[string]string{
-		"role_id": "TEXT NOT NULL DEFAULT ''",
+		"keywords":      "TEXT NOT NULL DEFAULT '[]'",
+		"attributes":    "TEXT NOT NULL DEFAULT '{}'",
+		"cancel_reason": "TEXT NOT NULL DEFAULT ''",
+		"cancel_code":   "TEXT NOT NULL DEFAULT ''",
+		"cancelled_at":  "TEXT",
+		"chat_id":       "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
 	// Older chat tables have no type. Group is the historical free-form row.
-	// A non-empty task_id is the task thread funding already created.
+	// A non-empty task_id is the task thread created with the task.
 	if err := addColumns(ctx, db, "chats", map[string]string{
 		"type":      "TEXT NOT NULL DEFAULT 'group'",
 		"pair_low":  "TEXT NOT NULL DEFAULT ''",
@@ -169,11 +149,6 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		ON chats (pair_low, pair_high)
 		WHERE type = 'direct' AND pair_low != ''`); err != nil {
 		return fmt.Errorf("migrate chats direct pair: %w", err)
-	}
-	if err := addColumns(ctx, db, "escrow_accounts", map[string]string{
-		"version": "INTEGER NOT NULL DEFAULT 0",
-	}); err != nil {
-		return err
 	}
 	if err := addColumns(ctx, db, "webhook_deliveries", map[string]string{
 		"claim_token":   "TEXT NOT NULL DEFAULT ''",

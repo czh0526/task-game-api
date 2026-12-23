@@ -32,3 +32,18 @@ func (e *Engine) publishChatMessage(memberIDs []string, chatID, messageID, sende
 		SenderID:  senderID,
 	})
 }
+
+// publishTaskSignal sends a task lifecycle hint to the given users after the
+// transaction committed. It carries only ids, so a client re-reads the task
+// over REST; a dropped hint degrades to a slightly stale screen. Nil receiver,
+// missing notifier and empty audiences are all no-ops.
+func (e *Engine) publishTaskSignal(userIDs []string, signalType, taskID, actorUserID string) {
+	if e == nil || e.notifier == nil || len(userIDs) == 0 {
+		return
+	}
+	e.notifier.Publish(userIDs, notify.Signal{
+		Type:        signalType,
+		TaskID:      taskID,
+		ActorUserID: actorUserID,
+	})
+}

@@ -13,6 +13,7 @@ import {
   notificationTitle,
   permissionLabel,
   shouldNotify,
+  taskNotificationContent,
   type NotifyContext,
   type NotifyPermission,
 } from "./notificationView";
@@ -98,12 +99,34 @@ export function startDesktopNotifications(getContext: () => NotifyBaseContext): 
       enabled: notificationsEnabled(),
     };
     if (!shouldNotify(signal, ctx)) return;
-    const key = signal.message_id || `${signal.chat_id}:${signal.sender_id}`;
+    const content = taskNotificationContent(signal.type);
+    const key = content
+      ? `${signal.type}:${signal.task_id}:${signal.actor_user_id ?? ""}`
+      : signal.message_id || `${signal.chat_id}:${signal.sender_id}`;
     if (seen.has(key)) return;
     if (seen.size > 256) seen.clear();
     seen.add(key);
-    show(signal.chat_id as string, signal.sender_id ?? "");
+    if (content) showTask(signal.task_id ?? "", content);
+    else show(signal.chat_id as string, signal.sender_id ?? "");
   });
+}
+
+/** One notification per task, replacing the previous bubble for that task. */
+function showTask(taskId: string, content: { title: string; body: string }): void {
+  try {
+    const note = new Notification(content.title, {
+      body: content.body,
+      tag: `taskgame-task-${taskId}`,
+    });
+    note.onclick = () => {
+      window.focus();
+      window.location.hash = href.task(taskId);
+      note.close();
+    };
+  } catch {
+    // Some browsers throw when constructing a Notification outside a service
+    // worker context; the unread badge remains the fallback.
+  }
 }
 
 function show(chatId: string, senderId: string): void {

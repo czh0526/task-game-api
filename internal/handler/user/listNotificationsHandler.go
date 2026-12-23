@@ -1,26 +1,26 @@
-package task
+package user
 
 import (
 	"net/http"
 
 	"taskgame/internal/biz"
-	"taskgame/internal/logic/task"
+	"taskgame/internal/logic/user"
 	"taskgame/internal/svc"
 	"taskgame/internal/types"
 
 	"github.com/zeromicro/go-zero/rest/httpx"
 )
 
-func DropoutTaskHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+func ListNotificationsHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req types.DropoutTaskReq
+		var req types.ListNotificationsReq
 		if err := httpx.Parse(r, &req); err != nil {
 			httpx.ErrorCtx(r.Context(), w, biz.Invalid(err.Error()))
 			return
 		}
 
-		l := task.NewDropoutTaskLogic(r.Context(), svcCtx)
-		resp, err := l.DropoutTask(&req)
+		l := user.NewListNotificationsLogic(r.Context(), svcCtx)
+		resp, err := l.ListNotifications(&req)
 		if err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)
 		} else {

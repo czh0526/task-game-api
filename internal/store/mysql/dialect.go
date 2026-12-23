@@ -16,8 +16,8 @@ func (dialect) Name() string { return "mysql" }
 
 func (dialect) UserInsertIgnore() string {
 	return `
-		INSERT INTO users (id, balance, integrity, ability, created_at)
-		VALUES (?, ?, 0, 0, ?) AS new
+		INSERT INTO users (id, integrity, ability, created_at)
+		VALUES (?, 0, 0, ?) AS new
 		ON DUPLICATE KEY UPDATE id = users.id`
 }
 
@@ -30,12 +30,8 @@ func (dialect) ChatReadUpsert() string {
 			last_read_rowid = GREATEST(chat_reads.last_read_rowid, new.last_read_rowid)`
 }
 
-func (dialect) InviteUpsert() string {
-	return `
-		INSERT INTO invites (id, task_id, user_id, role_id, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?) AS new
-		ON DUPLICATE KEY UPDATE role_id = new.role_id, status = new.status, updated_at = new.updated_at`
-}
+// InviteUpsert is retained only to satisfy sqlstore.Dialect; invites are gone.
+func (dialect) InviteUpsert() string { return "" }
 
 func (dialect) MembershipUpsert() string {
 	return `
@@ -82,7 +78,7 @@ func (dialect) KeywordSearchSQL() string {
 
 func (dialect) AttrExpr(path string) string {
 	switch path {
-	case "$.urgency", "$.recurrence", "$.latitude", "$.longitude":
+	case "$.urgency", "$.recurrence", "$.employment", "$.latitude", "$.longitude":
 	default:
 		panic("mysql attr path " + path)
 	}
@@ -91,6 +87,13 @@ func (dialect) AttrExpr(path string) string {
 
 func (dialect) ExecutorReqSQL() string {
 	return ` AND JSON_CONTAINS(JSON_EXTRACT(tasks.attributes, '$.executor_requirements'), JSON_QUOTE(?))`
+}
+
+func (dialect) ExecutorIDsContainsSQL(negate bool) string {
+	if negate {
+		return ` AND NOT JSON_CONTAINS(tasks.executor_ids, JSON_QUOTE(?))`
+	}
+	return ` AND JSON_CONTAINS(tasks.executor_ids, JSON_QUOTE(?))`
 }
 
 func (dialect) HaversineSQL() string {

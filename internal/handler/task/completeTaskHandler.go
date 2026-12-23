@@ -11,19 +11,20 @@ import (
 	"github.com/zeromicro/go-zero/rest/httpx"
 )
 
-func ResolveTaskHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+func CompleteTaskHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req types.ResolveTaskReq
+		var req types.CompleteTaskReq
 		if err := httpx.Parse(r, &req); err != nil {
 			httpx.ErrorCtx(r.Context(), w, biz.Invalid(err.Error()))
 			return
 		}
-		l := task.NewResolveTaskLogic(r.Context(), svcCtx)
-		resp, err := l.ResolveTask(&req)
+
+		l := task.NewCompleteTaskLogic(r.Context(), svcCtx)
+		resp, err := l.CompleteTask(&req)
 		if err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)
-			return
+		} else {
+			httpx.OkJsonCtx(r.Context(), w, resp)
 		}
-		httpx.OkJsonCtx(r.Context(), w, resp)
 	}
 }

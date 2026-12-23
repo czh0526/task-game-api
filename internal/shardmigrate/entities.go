@@ -13,7 +13,7 @@ var UserSpec = EntitySpec{
 	Tables: []EntityTable{
 		{
 			Name: "users", Columns: []string{
-				"id", "balance", "integrity", "ability", "created_at", "email",
+				"id", "integrity", "ability", "created_at", "email",
 				"password_hash", "nickname", "avatar", "avatar_updated_at", "avatar_ref",
 			},
 			Where: "id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
@@ -21,6 +21,12 @@ var UserSpec = EntitySpec{
 		{
 			Name: "score_events", Columns: []string{
 				"id", "user_id", "delta_integrity", "delta_ability", "reason", "task_id", "created_at",
+			},
+			Where: "user_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
+		},
+		{
+			Name: "notification_records", Columns: []string{
+				"id", "user_id", "type", "task_id", "actor_user_id", "read_at", "created_at",
 			},
 			Where: "user_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
 		},
@@ -71,44 +77,13 @@ var TaskSpec = EntitySpec{
 	Tables: []EntityTable{
 		{
 			Name: "tasks", Columns: []string{
-				"id", "kind", "title", "description", "keywords", "attributes", "status",
-				"publisher_id", "payment_mode", "payment_amount", "payment_conditions",
-				"milestones", "acceptance_deadline", "acceptance_quality",
-				"acceptance_constraints", "review_hours", "assignee_policy",
-				"competitive", "collaborative", "executor_ids", "winning_submission_id",
-				"review_deadline", "escrow_id", "dispute_reason", "cancel_reason",
-				"cancel_code", "cancelled_at", "chat_id", "funded_at", "start_deadline",
-				"winner_select_deadline", "dispute_role_id", "resolve_json",
-				"max_revisions", "created_at", "updated_at",
+				"id", "title", "description", "keywords", "attributes", "status",
+				"publisher_id", "acceptance_deadline", "acceptance_quality",
+				"acceptance_constraints", "executor_ids", "review_deadline",
+				"cancel_reason", "cancel_code", "cancelled_at", "chat_id",
+				"created_at", "updated_at",
 			},
 			Where: "id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
-		},
-		{
-			Name: "submissions", Columns: []string{
-				"id", "task_id", "milestone_id", "executor_id", "payload", "payload_ref", "note",
-				"role_id", "status", "created_at",
-			},
-			Where: "task_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
-		},
-		{
-			Name: "escrow_accounts", Columns: []string{"id", "task_id", "held", "frozen", "currency", "version"},
-			Where: "task_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
-		},
-		{
-			Name: "escrow_entries", Columns: []string{
-				"id", "escrow_id", "type", "amount", "to_user_id", "created_at",
-			},
-			// Escrow entries belong to the task that owns their account. The
-			// subquery is evaluated on the source before cleanup and on the
-			// target after accounts were copied, so both see the same set.
-			Where:   "escrow_id IN (SELECT id FROM escrow_accounts WHERE task_id = ?)",
-			OrderBy: "id", PK: []string{"id"}, Cleanup: true,
-		},
-		{
-			Name: "invites", Columns: []string{
-				"id", "task_id", "user_id", "role_id", "status", "created_at", "updated_at",
-			},
-			Where: "task_id = ?", OrderBy: "id", PK: []string{"id"}, Cleanup: true,
 		},
 	},
 }

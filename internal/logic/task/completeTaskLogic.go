@@ -10,24 +10,24 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
-type FundTaskLogic struct {
+type CompleteTaskLogic struct {
 	logx.Logger
 	ctx    context.Context
 	svcCtx *svc.ServiceContext
 }
 
-func NewFundTaskLogic(ctx context.Context, svcCtx *svc.ServiceContext) *FundTaskLogic {
-	return &FundTaskLogic{
+func NewCompleteTaskLogic(ctx context.Context, svcCtx *svc.ServiceContext) *CompleteTaskLogic {
+	return &CompleteTaskLogic{
 		Logger: logx.WithContext(ctx),
 		ctx:    ctx,
 		svcCtx: svcCtx,
 	}
 }
 
-func (l *FundTaskLogic) FundTask(req *types.FundTaskReq) (*types.Task, error) {
+func (l *CompleteTaskLogic) CompleteTask(req *types.CompleteTaskReq) (*types.Task, error) {
 	userID, err := auth.Require(l.ctx)
 	if err != nil {
 		return nil, err
 	}
-	return l.svcCtx.Engine.FundTask(l.ctx, userID, req)
+	return l.svcCtx.Engine.CompleteTask(l.ctx, userID, req)
 }

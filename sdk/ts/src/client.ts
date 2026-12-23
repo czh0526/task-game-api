@@ -1,33 +1,28 @@
 import { apiKey, authHeaders, bearer, type Auth, type BearerToken } from "./auth.js";
 import { TaskGameError, taskGameErrorFromResponse } from "./errors.js";
 import type {
-  AcceptTaskBody,
   AvatarSummary,
   AvatarUpload,
-  CancelTaskBody,
   Chat,
   ChatCreate,
   ChatList,
   ChatRead,
   MarkChatReadBody,
-  ConfirmTaskBody,
-  DisputeTaskBody,
   AuthSession,
   HealthStatus,
-  Invite,
-  InviteList,
-  InviteUsersBody,
   ListMessagesQuery,
+  ListNotificationsQuery,
   ListTasksQuery,
+  MarkNotificationsReadReq,
+  MarkNotificationsReadResp,
   Message,
   MessageCreate,
   MessageList,
-  ResolutionBody,
-  ReviseTaskBody,
-  SetAssigneesBody,
-  SubmissionCreate,
+  NotificationList,
+  NotificationUnreadCount,
   Task,
   TaskCreate,
+  AwardTaskBody,
   PasswordCredentials,
   ProfileUpdate,
   RegisterBody,
@@ -182,6 +177,47 @@ export class TaskGameClient {
   }
 
   /**
+   * `GET /v1/me/notifications`. Newest first; pass `task_id` to check whether
+   * this user was unselected for one task. Entries carry ids only.
+   */
+  listNotifications(query?: ListNotificationsQuery, options?: CallOptions): Promise<NotificationList> {
+    if (query?.limit !== undefined) {
+      if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > 100) {
+        throw new TypeError("limit must be an integer from 1 to 100");
+      }
+    }
+    const params = new URLSearchParams();
+    if (query?.limit !== undefined) params.set("limit", String(query.limit));
+    if (query?.cursor !== undefined) params.set("cursor", query.cursor);
+    if (query?.task_id !== undefined) params.set("task_id", query.task_id);
+    const qs = params.toString();
+    return this.send(
+      "GET",
+      `${this.apiBase}/me/notifications${qs ? `?${qs}` : ""}`,
+      options,
+      undefined,
+      false,
+      "forbidden",
+    );
+  }
+
+  /** `GET /v1/me/notifications/unread-count`. */
+  getNotificationUnreadCount(options?: CallOptions): Promise<NotificationUnreadCount> {
+    return this.send("GET", `${this.apiBase}/me/notifications/unread-count`, options, undefined, false, "forbidden");
+  }
+
+  /**
+   * `POST /v1/me/notifications/read`. Supply exactly one of `ids` or `all`.
+   * A repeated Idempotency-Key replays the first response.
+   */
+  markNotificationsRead(
+    body: MarkNotificationsReadReq,
+    options?: CallOptions,
+  ): Promise<MarkNotificationsReadResp> {
+    return this.send("POST", `${this.apiBase}/me/notifications/read`, options, body, true, "header");
+  }
+
+  /**
    * Public URL of `GET /v1/users/{userId}/avatar` (raw 720x720 JPEG bytes).
    * This is a URL builder, not a request: put the result in an `<img src>`.
    * A 404 means the user has no avatar and callers should show a fallback.
@@ -210,50 +246,28 @@ export class TaskGameClient {
     return this.send("GET", `${this.apiBase}/tasks/${segment(taskId, "taskId")}`, options, undefined, false, "forbidden");
   }
 
-  /** `POST /v1/tasks/{taskId}/fund` */
-  fundTask(taskId: string, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/fund`,
-      options,
-      undefined,
-      false,
-      "header",
-    );
-  }
-
-  /**
-   * `POST /v1/tasks/{taskId}/start`
-   * Publisher only. Unified collaborative tasks move open → active once every seat is filled.
-   */
-  startTask(taskId: string, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/start`,
-      options,
-      undefined,
-      false,
-      "header",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/accept` */
-  acceptTask(taskId: string, body?: AcceptTaskBody, options?: CallOptions): Promise<Task> {
+  /** `POST /v1/tasks/{taskId}/accept`. The accepting user comes from the auth context. */
+  acceptTask(taskId: string, options?: CallOptions): Promise<Task> {
     return this.send(
       "POST",
       `${this.apiBase}/tasks/${segment(taskId, "taskId")}/accept`,
       options,
-      body ?? {},
-      true,
+      undefined,
+      false,
       "header",
     );
   }
 
-  /** `POST /v1/tasks/{taskId}/submit` */
-  submitTask(taskId: string, body: SubmissionCreate, options?: CallOptions): Promise<Task> {
+  /** `POST /v1/tasks/{taskId}/award`. Publisher only; selects one candidate. */
+  awardTask(
+    taskId: string,
+    userId: string,
+    options?: CallOptions,
+  ): Promise<Task> {
+    const body: AwardTaskBody = { userId };
     return this.send(
       "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/submit`,
+      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/award`,
       options,
       body,
       true,
@@ -261,154 +275,38 @@ export class TaskGameClient {
     );
   }
 
-  /** `POST /v1/tasks/{taskId}/confirm` */
-  confirmTask(taskId: string, body?: ConfirmTaskBody, options?: CallOptions): Promise<Task> {
+  /** `POST /v1/tasks/{taskId}/complete`. No request body or delivery record. */
+  completeTask(taskId: string, options?: CallOptions): Promise<Task> {
+    return this.send(
+      "POST",
+      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/complete`,
+      options,
+      undefined,
+      false,
+      "header",
+    );
+  }
+
+  /** `POST /v1/tasks/{taskId}/confirm`. Publisher only, no request body. */
+  confirmTask(taskId: string, options?: CallOptions): Promise<Task> {
     return this.send(
       "POST",
       `${this.apiBase}/tasks/${segment(taskId, "taskId")}/confirm`,
       options,
-      body ?? {},
-      true,
+      undefined,
+      false,
       "header",
     );
   }
 
-  /** `POST /v1/tasks/{taskId}/cancel`. Publisher only. Optional reason. */
-  cancelTask(taskId: string, body?: CancelTaskBody, options?: CallOptions): Promise<Task> {
+  /** `POST /v1/tasks/{taskId}/cancel`. Publisher only, no request body. */
+  cancelTask(taskId: string, options?: CallOptions): Promise<Task> {
     return this.send(
       "POST",
       `${this.apiBase}/tasks/${segment(taskId, "taskId")}/cancel`,
       options,
-      body ?? {},
-      true,
-      "header",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/revise`. Publisher sends one submission back for another try. */
-  reviseTask(taskId: string, body: ReviseTaskBody, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/revise`,
-      options,
-      body,
-      true,
-      "header",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/resolve`. Propose, or accept the other side's proposal. */
-  resolveTask(taskId: string, body: ResolutionBody, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/resolve`,
-      options,
-      body,
-      true,
-      "header",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/arbitrate`. Configured arbiters only. Applies immediately. */
-  arbitrateTask(taskId: string, body: ResolutionBody, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/arbitrate`,
-      options,
-      body,
-      true,
-      "header",
-    );
-  }
-
-  /** `GET /v1/tasks/{taskId}/invites` */
-  listTaskInvites(taskId: string, options?: CallOptions): Promise<InviteList> {
-    return this.send(
-      "GET",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/invites`,
-      options,
       undefined,
       false,
-      "forbidden",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/invites` */
-  createTaskInvites(taskId: string, body: InviteUsersBody, options?: CallOptions): Promise<InviteList> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/invites`,
-      options,
-      body,
-      true,
-      "header",
-    );
-  }
-
-  /** `PUT /v1/tasks/{taskId}/assignees` — replace the designated executors (open tasks only). */
-  setAssignees(taskId: string, body: SetAssigneesBody, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "PUT",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/assignees`,
-      options,
-      body,
-      true,
-      "header",
-    );
-  }
-
-  /** `GET /v1/me/invites` */
-  listMyInvites(query?: { status?: "pending" | "accepted" | "declined" }, options?: CallOptions): Promise<InviteList> {
-    const params = new URLSearchParams();
-    if (query?.status) params.set("status", query.status);
-    const qs = params.toString();
-    return this.send("GET", `${this.apiBase}/me/invites${qs ? `?${qs}` : ""}`, options, undefined, false, "forbidden");
-  }
-
-  /** `POST /v1/invites/{inviteId}/decline` */
-  declineInvite(inviteId: string, options?: CallOptions): Promise<Invite> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/invites/${segment(inviteId, "inviteId")}/decline`,
-      options,
-      {},
-      true,
-      "header",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/dispute` */
-  disputeTask(taskId: string, body: DisputeTaskBody, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/dispute`,
-      options,
-      body,
-      true,
-      "header",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/dropout` */
-  dropoutTask(taskId: string, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/dropout`,
-      options,
-      {},
-      true,
-      "header",
-    );
-  }
-
-  /** `POST /v1/tasks/{taskId}/seats/{roleId}/remove` */
-  removeSeat(taskId: string, roleId: string, options?: CallOptions): Promise<Task> {
-    return this.send(
-      "POST",
-      `${this.apiBase}/tasks/${segment(taskId, "taskId")}/seats/${segment(roleId, "roleId")}/remove`,
-      options,
-      {},
-      true,
       "header",
     );
   }
@@ -899,21 +797,19 @@ function listQuery(query: ListTasksQuery | undefined): string {
   if (!query) return "";
   const params = new URLSearchParams();
   if (query.q !== undefined) params.set("q", query.q);
+  if (query.scope !== undefined) params.set("scope", query.scope);
   if (query.status !== undefined) params.set("status", query.status);
-  if (query.kind !== undefined) params.set("kind", query.kind);
   if (query.keyword !== undefined) params.set("keyword", query.keyword);
   if (query.urgency !== undefined) params.set("urgency", query.urgency);
   if (query.recurrence !== undefined) params.set("recurrence", query.recurrence);
+  if (query.employment !== undefined) params.set("employment", query.employment);
   if (query.executor_requirement !== undefined) params.set("executor_requirement", query.executor_requirement);
-  if (query.min_amount !== undefined) params.set("min_amount", String(query.min_amount));
-  if (query.max_amount !== undefined) params.set("max_amount", String(query.max_amount));
   if (query.latitude !== undefined) params.set("latitude", String(query.latitude));
   if (query.longitude !== undefined) params.set("longitude", String(query.longitude));
   if (query.radius_km !== undefined) params.set("radius_km", String(query.radius_km));
   if (query.sort !== undefined) params.set("sort", query.sort);
   if (query.limit !== undefined) params.set("limit", String(query.limit));
   if (query.cursor !== undefined) params.set("cursor", query.cursor);
-  if (query.assignable !== undefined) params.set("assignable", query.assignable);
   const text = params.toString();
   return text ? `?${text}` : "";
 }

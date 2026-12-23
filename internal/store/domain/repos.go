@@ -9,16 +9,16 @@ import (
 )
 
 // Store implements store.Store by delegating repository accessors to Repos.
-func (s *Store) Users() store.UserRepo             { return (&Repos{s: s}).Users() }
-func (s *Store) Tasks() store.TaskRepo             { return (&Repos{s: s}).Tasks() }
-func (s *Store) Submissions() store.SubmissionRepo { return (&Repos{s: s}).Submissions() }
-func (s *Store) Escrow() store.EscrowRepo          { return (&Repos{s: s}).Escrow() }
-func (s *Store) Webhooks() store.WebhookRepo       { return (&Repos{s: s}).Webhooks() }
-func (s *Store) Deliveries() store.DeliveryRepo    { return (&Repos{s: s}).Deliveries() }
-func (s *Store) Chats() store.ChatRepo             { return (&Repos{s: s}).Chats() }
-func (s *Store) Invites() store.InviteRepo         { return (&Repos{s: s}).Invites() }
-func (s *Store) Friends() store.FriendRepo         { return (&Repos{s: s}).Friends() }
-func (s *Store) Idem() store.IdemRepo              { return (&Repos{s: s}).Idem() }
+func (s *Store) Users() store.UserRepo          { return (&Repos{s: s}).Users() }
+func (s *Store) Tasks() store.TaskRepo          { return (&Repos{s: s}).Tasks() }
+func (s *Store) Webhooks() store.WebhookRepo    { return (&Repos{s: s}).Webhooks() }
+func (s *Store) Deliveries() store.DeliveryRepo { return (&Repos{s: s}).Deliveries() }
+func (s *Store) Chats() store.ChatRepo          { return (&Repos{s: s}).Chats() }
+func (s *Store) Friends() store.FriendRepo      { return (&Repos{s: s}).Friends() }
+func (s *Store) Idem() store.IdemRepo           { return (&Repos{s: s}).Idem() }
+func (s *Store) Notifications() store.NotificationRepo {
+	return (&Repos{s: s}).Notifications()
+}
 
 // Repos is the domain-routing implementation of store.Repos. Each accessor
 // returns a thin wrapper; the physical store is chosen per method call from
@@ -28,16 +28,16 @@ type Repos struct {
 	scope *scopeState
 }
 
-func (r *Repos) Users() store.UserRepo             { return &userRepo{r.s} }
-func (r *Repos) Tasks() store.TaskRepo             { return &taskRepo{r.s} }
-func (r *Repos) Submissions() store.SubmissionRepo { return &submissionRepo{r.s} }
-func (r *Repos) Escrow() store.EscrowRepo          { return &escrowRepo{r.s} }
-func (r *Repos) Webhooks() store.WebhookRepo       { return &webhookRepo{r.s} }
-func (r *Repos) Deliveries() store.DeliveryRepo    { return &deliveryRepo{r.s} }
-func (r *Repos) Chats() store.ChatRepo             { return &chatRepo{r.s} }
-func (r *Repos) Invites() store.InviteRepo         { return &inviteRepo{r.s} }
-func (r *Repos) Friends() store.FriendRepo         { return &friendRepo{r.s} }
-func (r *Repos) Idem() store.IdemRepo              { return &idemRepo{r.s} }
+func (r *Repos) Users() store.UserRepo          { return &userRepo{r.s} }
+func (r *Repos) Tasks() store.TaskRepo          { return &taskRepo{r.s} }
+func (r *Repos) Webhooks() store.WebhookRepo    { return &webhookRepo{r.s} }
+func (r *Repos) Deliveries() store.DeliveryRepo { return &deliveryRepo{r.s} }
+func (r *Repos) Chats() store.ChatRepo          { return &chatRepo{r.s} }
+func (r *Repos) Friends() store.FriendRepo      { return &friendRepo{r.s} }
+func (r *Repos) Idem() store.IdemRepo           { return &idemRepo{r.s} }
+func (r *Repos) Notifications() store.NotificationRepo {
+	return &notificationRepo{r.s}
+}
 
 func (s *Store) userRepos(ctx context.Context, id string, create bool) (store.Repos, error) {
 	return s.pick(ctx, plane.DomainUser, id, create)

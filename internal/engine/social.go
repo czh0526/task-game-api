@@ -196,8 +196,12 @@ func (e *Engine) createGroupChat(ctx context.Context, r store.Repos, userID stri
 	return toChat(c), nil
 }
 
-// bindTaskChat returns the single chat bound to a task, creating it if needed, and adds userID.
+// bindTaskChat returns the single chat bound to a task, creating it if needed.
+// The publisher and the accepting user are always members so both sides can
+// discuss the task; the chat is bound on acceptance (a task starts open with
+// no chat yet).
 func (e *Engine) bindTaskChat(ctx context.Context, r store.Repos, t *model.Task, userID string) (model.Chat, error) {
+	members := dedupe([]string{t.PublisherID, userID})
 	existing, err := r.Chats().ListByTask(ctx, t.ID)
 	if err != nil {
 		return model.Chat{}, err
@@ -218,8 +222,10 @@ func (e *Engine) bindTaskChat(ctx context.Context, r store.Repos, t *model.Task,
 		if c.Type == "" || c.Type == model.ChatGroup {
 			c.Type = model.ChatTask
 		}
-		if !contains(c.MemberIDs, userID) {
-			c.MemberIDs = append(c.MemberIDs, userID)
+		for _, member := range members {
+			if member != "" && !contains(c.MemberIDs, member) {
+				c.MemberIDs = append(c.MemberIDs, member)
+			}
 		}
 		if err := r.Chats().UpdateChat(ctx, c); err != nil {
 			return model.Chat{}, err
@@ -227,7 +233,7 @@ func (e *Engine) bindTaskChat(ctx context.Context, r store.Repos, t *model.Task,
 		return c, nil
 	}
 	now := e.now()
-	c := model.Chat{ID: id.New("cht_"), TaskID: t.ID, Type: model.ChatTask, MemberIDs: []string{userID}, CreatedAt: now}
+	c := model.Chat{ID: id.New("cht_"), TaskID: t.ID, Type: model.ChatTask, MemberIDs: members, CreatedAt: now}
 	if err := r.Chats().InsertChat(ctx, c); err != nil {
 		return model.Chat{}, err
 	}

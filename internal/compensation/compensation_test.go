@@ -7,12 +7,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
-
-	"taskgame/internal/model"
-	"taskgame/internal/store"
-	"taskgame/internal/store/sqlite"
 )
+
+const testKind = "test.operation"
 
 func testLog(t *testing.T) *SQLLog {
 	t.Helper()
@@ -46,8 +43,8 @@ func TestCoordinatorExecuteDone(t *testing.T) {
 	ctx := context.Background()
 	l := testLog(t)
 	h := &fakeHandler{}
-	c := NewCoordinator(l, "api-1", WithHandler(KindFundHold, h))
-	rec := Record{ID: "s1", Kind: KindFundHold, UserID: "usr_a", TaskID: "tsk_1"}
+	c := NewCoordinator(l, "api-1", WithHandler(testKind, h))
+	rec := Record{ID: "s1", Kind: testKind, UserID: "usr_a", TaskID: "tsk_1"}
 	if err := c.Execute(ctx, rec); err != nil {
 		t.Fatal(err)
 	}
@@ -67,9 +64,9 @@ func TestCoordinatorExecuteDone(t *testing.T) {
 func TestCoordinatorExecuteCompensates(t *testing.T) {
 	ctx := context.Background()
 	l := testLog(t)
-	h := &fakeHandler{forwardErr: errors.New("task shard down")}
-	c := NewCoordinator(l, "api-1", WithHandler(KindFundHold, h))
-	rec := Record{ID: "s2", Kind: KindFundHold}
+	h := &fakeHandler{forwardErr: errors.New("downstream down")}
+	c := NewCoordinator(l, "api-1", WithHandler(testKind, h))
+	rec := Record{ID: "s2", Kind: testKind}
 	if err := c.Execute(ctx, rec); err == nil {
 		t.Fatal("expected forward error")
 	}
@@ -82,9 +79,9 @@ func TestCoordinatorExecuteCompensates(t *testing.T) {
 func TestCoordinatorReconcileLeaseAndRetry(t *testing.T) {
 	ctx := context.Background()
 	l := testLog(t)
-	h := &fakeHandler{compensateErr: errors.New("refund failed")}
-	c := NewCoordinator(l, "api-1", WithHandler(KindFundHold, h), WithMaxRetries(2))
-	if err := c.Begin(ctx, Record{ID: "s3", Kind: KindFundHold, State: StateCompensating}); err != nil {
+	h := &fakeHandler{compensateErr: errors.New("undo failed")}
+	c := NewCoordinator(l, "api-1", WithHandler(testKind, h), WithMaxRetries(2))
+	if err := c.Begin(ctx, Record{ID: "s3", Kind: testKind, State: StateCompensating}); err != nil {
 		t.Fatal(err)
 	}
 	n, err := c.ReconcileOnce(ctx, 10)
@@ -111,82 +108,4 @@ func TestCoordinatorReconcileLeaseAndRetry(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("reclaimed terminal saga: %d", n)
 	}
-}
-
-func TestFundHoldHandlerForwardAndCompensate(t *testing.T) {
-	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "app.db") + "?mode=rwc&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
-	st, err := sqlite.Open(dsn, 1_000_000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	h := NewFundHoldHandler(st)
-	now := time.Now().UTC()
-	rec := Record{
-		ID: "fund-1", Kind: KindFundHold, UserID: "usr_pub", TaskID: "tsk_1",
-		Payload: MarshalPayload(FundPayload{
-			UserID: "usr_pub", TaskID: "tsk_1", Amount: 500, EscrowID: "esc_1", EntryID: "ent_1",
-			Currency: "credits", CreatedAtUTC: now.Format(time.RFC3339Nano),
-		}),
-	}
-	if err := h.Forward(ctx, rec); err != nil {
-		t.Fatal(err)
-	}
-	// Replay is a no-op: balance deducted once, one escrow account.
-	if err := h.Forward(ctx, rec); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.InTx(ctx, func(ctx context.Context, r store.Repos) error {
-		u, err := r.Users().Get(ctx, "usr_pub")
-		if err != nil || u.Balance != 999_500 {
-			t.Errorf("balance=%d err=%v", u.Balance, err)
-		}
-		acc, err := r.Escrow().GetByTask(ctx, "tsk_1")
-		if err != nil || acc.Held != 500 {
-			t.Errorf("escrow=%+v err=%v", acc, err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// Compensate restores the balance and zeroes the hold.
-	if err := h.Compensate(ctx, rec); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Compensate(ctx, rec); err != nil { // idempotent
-		t.Fatal(err)
-	}
-	if err := st.InTx(ctx, func(ctx context.Context, r store.Repos) error {
-		u, _ := r.Users().Get(ctx, "usr_pub")
-		if u.Balance != 1_000_000 {
-			t.Errorf("refunded balance=%d", u.Balance)
-		}
-		acc, _ := r.Escrow().GetByTask(ctx, "tsk_1")
-		if acc.Held != 0 {
-			t.Errorf("hold not released: %d", acc.Held)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestFundHoldHandlerCompensateNoEffect(t *testing.T) {
-	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "app.db") + "?mode=rwc&_pragma=busy_timeout(5000)"
-	st, err := sqlite.Open(dsn, 1_000_000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	h := NewFundHoldHandler(st)
-	rec := Record{ID: "fund-x", Kind: KindFundHold, Payload: MarshalPayload(FundPayload{
-		UserID: "usr_x", TaskID: "tsk_x", Amount: 100, EscrowID: "esc_x",
-	})}
-	if err := h.Compensate(ctx, rec); err != nil {
-		t.Fatalf("compensate with no effect: %v", err)
-	}
-	var u model.User
-	_ = u
 }

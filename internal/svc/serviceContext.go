@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"taskgame/internal/account"
-	"taskgame/internal/compensation"
 	"taskgame/internal/config"
 	"taskgame/internal/engine"
 	"taskgame/internal/id"
@@ -99,17 +98,7 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 	}
 	_, domainMode := st.(*domain.Store)
 	engineOpts := []engine.Option{
-		engine.WithTimeouts(engine.TimeoutConfig{
-			OpenTimeout:       c.AutoSettle.OpenTimeout,
-			StartTimeout:      c.AutoSettle.StartTimeout,
-			SeatTimeout:       c.AutoSettle.SeatTimeout,
-			WinnerSelectHours: c.AutoSettle.WinnerSelectHours,
-		}),
-		engine.WithArbiters(c.Escrow.ArbiterUserIds),
 		engine.WithSignalNotifier(notifier),
-	}
-	if rt != nil && rt.Compensation != nil {
-		engineOpts = append(engineOpts, engine.WithCompensation(rt.Compensation))
 	}
 	// P2: when CDC is enabled, task writes append to the search change stream.
 	if rt != nil && rt.SearchRecorder() != nil {
@@ -142,7 +131,7 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 	sc := &ServiceContext{
 		Config:   c,
 		Auth:     middleware.NewAuthMiddlewareWithDomain(c.Auth, domainMode, locator).Handle,
-		Engine:   engine.New(st, c.Escrow.Currency, engineOpts...),
+		Engine:   engine.New(st, "", engineOpts...),
 		Accounts: account.New(st, c.Auth.JwtSecret, c.Auth.TokenTTL, accountOpts...),
 		Resume:   resume.New(st),
 		Store:    st,
@@ -154,11 +143,6 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 			MaxAttempts: c.Webhook.MaxAttempts,
 			BodyStore:   blobStoreOf(rt),
 		}),
-	}
-	// P0: attach the fund-hold handler so the saga reconciler can replay or
-	// compensate a cross-domain balance deduction after a crash.
-	if rt != nil && rt.Compensation != nil {
-		rt.Compensation.RegisterHandler(compensation.KindFundHold, compensation.NewFundHoldHandler(st))
 	}
 	// P1 #2: attach the shared-lease coordinator to the primary DB and build
 	// the worker that reacts to wake-up hints. The store type is asserted
@@ -197,8 +181,8 @@ func (s storeTaskLister) ListSweep(ctx context.Context, afterCreated, afterID st
 	for _, t := range rows {
 		out = append(out, search.TaskDoc{
 			ID: t.ID, Title: t.Title, Description: t.Description,
-			Keywords: append([]string{}, t.Keywords...),
-			Kind:     t.Kind, Status: t.Status,
+			Keywords:  append([]string{}, t.Keywords...),
+			Status:    t.Status,
 			CreatedAt: model.FormatTime(t.CreatedAt),
 		})
 	}
@@ -243,7 +227,6 @@ func openStore(c config.Config, rt *scale.Runtime) (store.Store, error) {
 		return domain.Open(domain.Config{
 			Driver:             c.Store.Driver,
 			DSNs:               dsns,
-			InitialBalance:     c.Escrow.InitialBalance,
 			Control:            control,
 			DirectoryCoLocated: rt != nil && rt.DirectoryCoLocated(),
 			Fence:              fence,
@@ -255,19 +238,18 @@ func openStore(c config.Config, rt *scale.Runtime) (store.Store, error) {
 	// the full schema and roughly 1/N of every table. No primary database.
 	if len(c.Store.Cells) > 0 {
 		return cell.Open(cell.Config{
-			Driver:         c.Store.Driver,
-			DSNs:           c.Store.Cells,
-			InitialBalance: c.Escrow.InitialBalance,
-			Blobs:          largeValuesOf(rt),
+			Driver: c.Store.Driver,
+			DSNs:   c.Store.Cells,
+			Blobs:  largeValuesOf(rt),
 		})
 	}
 	var st store.Store
 	var err error
 	switch c.Store.Driver {
 	case "", "sqlite":
-		st, err = sqlite.Open(c.Store.DSN, c.Escrow.InitialBalance)
+		st, err = sqlite.Open(c.Store.DSN, 0)
 	case "mysql":
-		st, err = mysql.Open(c.Store.DSN, c.Escrow.InitialBalance)
+		st, err = mysql.Open(c.Store.DSN, 0)
 	default:
 		return nil, fmt.Errorf("unsupported store driver %q", c.Store.Driver)
 	}
@@ -376,28 +358,9 @@ func (sc *ServiceContext) StartBackground(ctx context.Context) {
 			sc.loop(ctx, sc.Scale.SearchRebuildInterval(), 5*time.Minute, "search-rebuild", rebuild)
 		}
 	}
-	if sc.Config.AutoSettle.Enabled {
-		sc.loop(ctx, sc.Config.AutoSettle.Interval, 30*time.Second, "auto-settle", func() error {
-			// Auto-settle uses InTx, which is pinned to ONE cell. Sweep every
-			// cell so a due task is never skipped in a sharded deployment.
-			var first error
-			for _, cctx := range sc.backgroundContexts(ctx) {
-				if _, err := sc.Engine.AutoSettleDue(cctx); err != nil && first == nil {
-					first = err
-				}
-			}
-			return first
-		})
-	}
 	sc.loop(ctx, sc.Config.Webhook.Interval, 2*time.Second, "webhook", func() error {
 		return sc.Dispatcher.DeliverPending(ctx)
 	})
-	if sc.Scale != nil && sc.Scale.Compensation != nil {
-		sc.loop(ctx, sc.Scale.CompensationInterval(), 5*time.Second, "compensation", func() error {
-			_, err := sc.Scale.Compensation.ReconcileOnce(ctx, 32)
-			return err
-		})
-	}
 }
 
 // backgroundContexts returns one context per cell. In a single-database

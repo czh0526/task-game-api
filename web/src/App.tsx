@@ -12,9 +12,11 @@ import { href, isProtectedRoute, useRoute, type Route } from "./route";
 import { AuthScreen } from "./screens/AuthScreen";
 import { Conversation } from "./screens/Conversation";
 import { CreateTask } from "./screens/CreateTask";
+import { ElderlyCommunity } from "./screens/ElderlyCommunity";
 import { Friends } from "./screens/Friends";
 import { Home } from "./screens/Home";
-import { Invites } from "./screens/Invites";
+import { MyTasks } from "./screens/MyTasks";
+import { Notifications } from "./screens/Notifications";
 import { Profile } from "./screens/Profile";
 import { Scores } from "./screens/Scores";
 import { Settings } from "./screens/Settings";
@@ -26,14 +28,16 @@ import { UserCardHost } from "./userCard";
 
 const TITLES: Record<string, string> = {
   home: "首页",
+  elderly: "老年社区",
   auth: "登录",
   tasks: "需求列表",
+  myTasks: "我的需求",
   new: "发布需求",
   task: "需求详情",
   scores: "积分",
   conversation: "会话",
-  invites: "邀请",
   friends: "好友",
+  notifications: "通知中心",
   settings: "用户信息",
   profile: "我的履历",
   worker: "服务者档案",
@@ -98,7 +102,7 @@ export function App() {
     <div className="app">
       <TopBar route={route} health={health} unreadTotal={unreadTotal} />
 
-      <main className={cx("main", route.name === "auth" && "auth-main", route.name === "home" && "home-main")}>
+      <main className={cx("main", route.name === "auth" && "auth-main", (route.name === "home" || route.name === "elderly") && "home-main")}>
         <ErrorNote message={chatError} />
         {renderRoute(route, gateOpen)}
       </main>
@@ -113,20 +117,24 @@ function renderRoute(route: Route, gateOpen: boolean) {
   switch (route.name) {
     case "home":
       return <Home />;
+    case "elderly":
+      return <ElderlyCommunity />;
     case "task":
       return <TaskDetail key={route.id} id={route.id} />;
     case "auth":
       return <AuthScreen mode={route.mode} />;
     case "tasks":
       return gateOpen ? <GatePlaceholder /> : <TaskList />;
+    case "myTasks":
+      return gateOpen ? <GatePlaceholder /> : <MyTasks />;
     case "new":
       return gateOpen ? <GatePlaceholder /> : <CreateTask />;
     case "scores":
       return gateOpen ? <GatePlaceholder /> : <Scores />;
-    case "invites":
-      return gateOpen ? <GatePlaceholder /> : <Invites />;
     case "friends":
       return gateOpen ? <GatePlaceholder /> : <Friends />;
+    case "notifications":
+      return gateOpen ? <GatePlaceholder /> : <Notifications />;
     case "settings":
       return gateOpen ? <GatePlaceholder /> : <Settings />;
     case "profile":

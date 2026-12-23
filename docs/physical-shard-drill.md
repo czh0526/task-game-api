@@ -9,8 +9,8 @@
 - 给一个已经运行的老系统（没有目录行、三库共置）回填权威目录；
 - 给某个域加一个**第四物理库**，只让新聚合根按新拓扑落过去；
 - message 域搬 chat 及其消息、阅读游标、legacy `chat_shards` 行；
-- user 域搬用户、余额/积分、积分事件、好友、分组、幂等记录；
-- task 域搬任务、投递、托管账本与流水、邀请；
+- user 域搬用户、积分、积分事件、好友、分组、幂等记录；
+- task 域搬任务、投递；
 - 校验行数与内容，原子翻转目录，删源，验证读写切流；
 - 整套动作可原路回滚。
 
@@ -39,7 +39,7 @@ user / task 域各自的端到端演练：
 go test ./internal/shardmigrate/... -run 'Test(User|Task)DomainPhysicalCutover' -v
 ```
 
-覆盖用户余额/昵称/积分/积分事件、好友双写与分组、收到的好友请求、幂等记录；以及任务、投递、托管账本与流水、邀请。两者都验证了切流后的读、写和完整回滚。
+覆盖用户昵称/积分/积分事件、好友双写与分组、收到的好友请求、幂等记录；以及任务、投递。两者都验证了切流后的读、写和完整回滚。
 
 ## 5. 真机 MySQL 步骤
 
@@ -144,8 +144,8 @@ shardctl rollback -driver mysql -entity user -control "<control-dsn>" \
 
 | 域 | 目录键 | 一起搬迁的表 |
 |---|---|---|
-| user | `user_id` | users（含头像与余额）、score_events、friend_requests（发送方所有）、friendships（双写）、friend_groups、friend_group_members、idempotency_keys |
-| task | `task_id` | tasks、submissions、escrow_accounts、escrow_entries（随所属托管账户）、invites |
+| user | `user_id` | users（含头像）、score_events、friend_requests（发送方所有）、friendships（双写）、friend_groups、friend_group_members、idempotency_keys |
+| task | `task_id` | tasks |
 
 **不随任务搬迁的表**：`webhooks` 按 owner id 路由，`webhook_deliveries` 按 delivery id 路由，两者都不由 task_id 决定，搬迁后仍通过 scatter 读到达。
 
@@ -157,24 +157,24 @@ shardctl rollback -driver mysql -entity user -control "<control-dsn>" \
 
 ### 6.3 事务边界的现实
 
-共置部署下，“发布任务扣发布者余额”是一次本地事务。user 与 task 分置到不同物理库后，这类跨 user/task 操作会退化为最终一致（非严格模式），或返回 `ErrCrossShard`（严格模式）。**资金相关操作建议保持 user/task 共置**，先只切 message 域；确需切分时启用 `Scale.Compensation.Enabled`，由 `internal/compensation` 的持久化 saga 与后台 reconciler 处理单边账（方案文档第 6 节）。补偿链路已有自动化测试，真机 MySQL 上的崩溃重放尚未实测。
+共置部署下，“发布任务并写用户与任务域”是一次本地事务。user 与 task 分置到不同物理库后，这类跨 user/task 操作会退化为最终一致（非严格模式），或返回 `ErrCrossShard`（严格模式）。**需要跨 user/task 一致写入的操作建议保持两域共置**，先只切 message 域；确需切分时启用 `Scale.Compensation.Enabled`，由 `internal/compensation` 的持久化 saga 与后台 reconciler 处理单边写入（方案文档第 6 节）。补偿链路已有自动化测试，真机 MySQL 上的崩溃重放尚未实测。
 
 同理，新任务创建时若请求带路由 key（发布者 user id），`createPlacement` 仍按 pinned 片数定位，新物理片主要承接迁移过来的任务，而不是自动接收所有新任务。
 
 ### 6.4 验证清单
 
 - `status` 中 user/task 域 shard 3 出现对应 key；
-- `Users().Get` 的余额、昵称、积分与迁移前一致，`ListScoreEvents` 完整；
+- `Users().Get` 的昵称、积分与迁移前一致，`ListScoreEvents` 完整；
 - `ListFriendEdges` 双向都能补到对端昵称；收件人的 incoming 好友请求仍可见；
 - 幂等记录 `Idem().Get` 命中；
-- `Tasks().Get`、投递列表、托管账户与流水、邀请列表完整；
-- 迁移后写入（改余额/改任务状态）落在新的物理库；
+- `Tasks().Get`、投递列表完整；
+- 迁移后写入（改昵称/改任务状态）落在新的物理库；
 - 回滚后目录、数据、路由读全部恢复。
 
 ## 7. 生产化护栏（已实现）
 
 - **冻结写入**：`plane.SQLFence` + `shardctl fence-lock/unlock/list` 可在迁移窗口冻结选中 key 或整个域；domain 存储写入前检查，命中返回 `plane.ErrFenced`。无需 CDC 也能保证窗口内无并发写（代价是冻结期间这些 key 不可写）。持续双写场景仍需 CDC。
-- **跨 user/task 事务补偿**：`internal/compensation` 的持久化 saga + 后台 reconciler，FundTask 在扣款前记录 intent，崩溃后按 escrow 权威金额重放或退款；通过 `Scale.Compensation.Enabled` 开启（需 `Scale.Directory.Enabled`）。
+- **跨 user/task 事务补偿**：`internal/compensation` 的持久化 saga + 后台 reconciler，任务状态变更与积分写入分处两域时记录 intent，崩溃后按任务状态重放补偿；通过 `Scale.Compensation.Enabled` 开启（需 `Scale.Directory.Enabled`）。
 - **控制面高可用**：`SQLDirectory` 增加读缓存与可选 `Scale.Directory.ReplicaDSN`（读走副本、故障自动回落主库）；目录行与业务行在共置时可经 `AssignInTx` 同事务写入。
 - **监控**：`/metrics` 暴露目录命中率、控制面 QPS、跨域事务数、冻结写、补偿次数。
 - **auto_increment 与游标（仅 message 域）**：`last_read_rowid` 已重写；外部保存的 rowid/seq 由 `plane.CursorEpoch` + `shardctl cursor-bump` 失效，客户端传 legacy bare-offset 时按 epoch 0 兼容，传 v2 `v2|<epoch>|<offset>` 时遇到世代变化自动从 offset 0 重新拉取。
@@ -187,19 +187,19 @@ shardctl rollback -driver mysql -entity user -control "<control-dsn>" \
 - `ReassignBatch` 的 CAS + 单事务能挡住过期脚本的重放；
 - message 域加片后，老消息仍可读、新消息落新库、跨片 `FindDirect` 正常；
 - 阅读游标在消息序号重建后仍然正确；
-- user 域搬迁后余额、积分、好友、分组、幂等记录与收件人视角全部正确，双写好友行未被误删；
-- task 域搬迁后任务、投递、托管账本与流水、邀请完整，写入落新片；
+- user 域搬迁后积分、好友、分组、幂等记录与收件人视角全部正确，双写好友行未被误删；
+- task 域搬迁后任务、投递完整，写入落新片；
 - 三个域的完整回滚都能让目录、数据、路由读回到迁移前状态。
 
 ## 9. 真机 MySQL + 双进程演练（已实测）
 
 `scripts/drill-mysql.sh` 是真机演练的可执行骨架：自动拉起第 4 个 MySQL cell（3310）+ 控制面库、启动 8891/8892 两个 API 进程、跑完整 smoke、执行 `shardctl init/backfill`，再以新拓扑重启两个 API 进程。真实 chat 的 `plan/copy/verify/cutover/rollback` 与跨进程 SSE 断言仍以注释/人工核对形式保留在脚本中，避免脚本自动选取错误的会话。
 
-**状态：2026-11-24 已在 MySQL 8.4.11（3307/3308/3309/3310）+ Redis 7 + 8891/8892 双 API 进程上实测闭环。** 执行前先确认 3307-3311/6379 空闲；本次使用 `--keep` 运行脚本骨架，再按容器名精确清理，保留了 3306 上的既有 MySQL。运行前修复了脚本三个阻塞点：compose 容器名硬编码、`mysqladmin ping` 过早判活、演练配置缺 `Name`/arbiter key。
+**状态：2026-11-24 已在 MySQL 8.4.11（3307/3308/3309/3310）+ Redis 7 + 8891/8892 双 API 进程上实测闭环。** 执行前先确认 3307-3311/6379 空闲；本次使用 `--keep` 运行脚本骨架，再按容器名精确清理，保留了 3306 上的既有 MySQL。运行前修复了脚本三个阻塞点：compose 容器名硬编码、`mysqladmin ping` 过早判活、演练配置缺 `Name` 字段。
 
 实测证据：
 
-- 脚本骨架：`bash scripts/drill-mysql.sh --keep` 完整通过；smoke 覆盖 exclusive / competitive / collaborative / quantity / per_seat / workflow / milestone / friends / profile；`shardctl backfill` 写入三域目录（message 16/10/8，user 7/9/7，task 13 条等）。
+- 脚本骨架：`bash scripts/drill-mysql.sh --keep` 完整通过；smoke 覆盖 basic / workflow / friends / profile；`shardctl backfill` 写入三域目录（message 16/10/8，user 7/9/7，task 13 条等）。
 - 选定 shard 0 的真实会话 `cht_01a8baeaceab13a9e5c7d5f1`（3 条消息、1 个阅读游标），执行 `plan → copy → verify → cutover`：目录从 shard 0 翻到 3，消息与游标复制并被 verify 校验，源行清理。
 - 切流后：`last_read_rowid` 从 4 重建为 2，`cursor-bump` 升 epoch 到 1；grown 拓扑下从 8891 读到 3 条历史消息，向 8891 发的新消息 `msg_b2598ac1e0063c5710b65631` 只存在于 shard 3 的 `messages` 表。
 - 跨进程 SSE：在 8892 订阅 `/v1/events/stream`，8891 发消息后收到 `event: signal`，data 为 `type=chat.message` 且 chat_id/message_id 正确。

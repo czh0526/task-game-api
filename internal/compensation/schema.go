@@ -30,6 +30,3 @@ const (
 	StateCompensated  = "compensated"
 )
 
-// KindFundHold is the cross user/task saga: deduct the publisher's balance
-// (user domain) and create the escrow hold (task domain).
-const KindFundHold = "fund_hold"
